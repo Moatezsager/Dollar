@@ -11,6 +11,7 @@ export function useShareImage(
   const [shareData, setShareData] = useState<any>(null);
 
   const handleShareCardImage = async (code: string, name: string, price: number, isGold = false) => {
+    if (isGeneratingShareImage) return;
     setIsGeneratingShareImage(true);
     triggerHaptic(10);
     try {
@@ -34,33 +35,35 @@ export function useShareImage(
 
       setShareData({ code, name, price, max, min, avg, trend, isGold });
 
-      // Wait a tick for any DOM element
-      await new Promise(resolve => setTimeout(resolve, 100));
+      // Ensure fonts & React DOM state are ready before capturing
+      if (typeof document !== 'undefined' && document.fonts?.ready) {
+        await document.fonts.ready.catch(() => {});
+      }
+      await new Promise(resolve => setTimeout(resolve, 120));
 
       const node = document.getElementById('share-card-node');
       if (node) {
+        const fileName = `dinar-index-${code}.png`;
         const dataUrl = await toPng(node, { cacheBust: true, pixelRatio: 3, quality: 1 });
         
         // Try web share first
         if (navigator.share) {
           const response = await fetch(dataUrl);
           const blob = await response.blob();
-          const file = new File([blob], 'share.png', { type: 'image/png' });
+          const file = new File([blob], fileName, { type: 'image/png' });
           if (navigator.canShare && navigator.canShare({ files: [file] })) {
             await navigator.share({
               title: 'مؤشر الدينار',
               text: `سعر ${name} الآن: ${price.toFixed(2)} د.ل`,
               files: [file]
             });
-            setIsGeneratingShareImage(false);
-            setShareData(null);
             return;
           }
         }
         
         // Fallback to download
         const link = document.createElement('a');
-        link.download = `dinar-index-${code}.png`;
+        link.download = fileName;
         link.href = dataUrl;
         link.click();
         addToast('تم الحفظ', 'تم حفظ صورة السعر بنجاح', 'info');
@@ -68,9 +71,10 @@ export function useShareImage(
     } catch (err) {
       console.error(err);
       addToast('خطأ', 'فشل إنشاء الصورة للمشاركة', 'down');
+    } finally {
+      setIsGeneratingShareImage(false);
+      setShareData(null);
     }
-    setIsGeneratingShareImage(false);
-    setShareData(null);
   };
 
   return {

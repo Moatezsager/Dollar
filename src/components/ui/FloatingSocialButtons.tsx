@@ -28,7 +28,7 @@ export const FloatingSocialButtons: React.FC<FloatingSocialButtonsProps> = ({ is
 
       {/* Facebook Floating Action Button */}
       <motion.a
-        href="https://www.facebook.com/profile.php?id=61593953519936"
+        href="https://www.facebook.com/libyaindex/"
         target="_blank"
         rel="noopener noreferrer"
         initial={{ scale: 0, opacity: 0 }}

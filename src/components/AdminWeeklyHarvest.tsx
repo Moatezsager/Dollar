@@ -11,7 +11,7 @@ const fields = [['open', 'مرجع البداية'], ['close', 'آخر رصد'],
 const signed = (value: number, id: string) => `${value > 0 ? '+' : ''}${harvestNumber(value, id)}`;
 const highlightIds = ['USD', 'USD_CHECKS', 'EUR'];
 const telegramUrl = 'https://t.me/libya_index_dollar';
-const facebookUrl = 'https://www.facebook.com/profile.php?id=61593953519936';
+const facebookUrl = 'https://www.facebook.com/libyaindex/';
 
 export function AdminWeeklyHarvest({ token, config, setError, setSuccess }: Props) {
   const [data, setData] = useState<WeeklyHarvestData | null>(null);

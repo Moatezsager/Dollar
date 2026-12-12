@@ -418,28 +418,252 @@ export function stripArabicDiacritics(text: string): string {
   return result;
 }
 
-export const extractRatesFromText = (originalText: string) => {
-  const cleanText = stripArabicDiacritics(originalText);
-  const results: { code: string, value: number, date?: string }[] = [];
-  const foundCodes = new Set<string>();
-  
-  const compiledTerms = appConfig.terms.map(t => ({
-    ...t,
-    compiledRegex: new RegExp(t.regex, 'i')
-  }));
+export interface ExtractedRateItem {
+  code: string;
+  value: number;
+  date?: string;
+  priceType?: 'buy' | 'single' | 'sell_fallback';
+  buyPrice?: number;
+  sellPrice?: number;
+  sourceLine?: string;
+}
 
-  const processTermValue = (term: typeof compiledTerms[0], valStr: string): number | null => {
-    let cleanValStr = valStr.replace(/,/g, ''); 
-    let val = parseFloat(cleanValStr);
-    
-    if (term.id === 'GOLD_LIRA' && val < 500) return null;
-    
-    // Smart extraction for TND (Ensure 1 TND = X LYD format)
-    if (term.id === 'TND') {
-      if (valStr.includes(',')) {
-        val = parseFloat(valStr.replace(/,/g, '.'));
+export interface ExtractRatesOptions {
+  preferBuy?: boolean;
+  includeSmartAliases?: boolean;
+}
+
+export interface DetailedExtractionResult {
+  items: ExtractedRateItem[];
+  unmatchedLines: string[];
+  duplicateCount: number;
+}
+
+const EXTRACTION_FALLBACK_TERMS: Record<string, { id: string; name: string; min: number; max: number; isInverse: boolean; flag: string }> = {
+  GOLD_OUNCE_24: { id: 'GOLD_OUNCE_24', name: 'أوقية ذهب 24', min: 1000, max: 200000, isInverse: false, flag: 'gold' },
+  SILVER_BAR: { id: 'SILVER_BAR', name: 'سبائك فضة', min: 1, max: 1000, isInverse: false, flag: 'silver' }
+};
+
+interface SmartLineRule {
+  id: string;
+  pattern: RegExp;
+  exclude?: RegExp;
+}
+
+// Ordered from most specific (metals, bank checks, transfers) to general currencies.
+const SMART_LINE_RULES: SmartLineRule[] = [
+  { id: 'GOLD_OUNCE_24', pattern: /(?:اوقي[ةه]|اونص[ةه])(?:\s*ذهب)?(?:\s*عيار)?\s*24(?:\s*وزن\s*\d+(?:[.,]\d+)?\s*(?:جرام|غرام|جم|ج)?)?|(?:اوقي[ةه]|اونص[ةه])\s*ذهب(?:\s*وزن\s*\d+(?:[.,]\d+)?\s*(?:جرام|غرام|جم|ج)?)?/i },
+  { id: 'SILVER_BAR', pattern: /(?:سبائك|سبيك[ةه])\s*(?:ال)?فض[ةه](?:\s*\([^)\n]{1,40}\))?|فض[ةه]\s*(?:نادر|ترك[يى]ة?|سبائك|سبيك[ةه])/i },
+  { id: 'SILVER_CAST_1000', pattern: /مسبوك\s*(?:ال)?فض[ةه](?:\s*(?:عيار\s*)?1000)?|فض[ةه]\s*مسبوك(?:\s*(?:عيار\s*)?1000)?|فض[ةه]\s*(?:عيار\s*)?1000/i },
+  { id: 'GOLD_LIRA_14G', pattern: /لير[ةه]\s*(?:ذهب\s*)?14(?:\s*(?:جرام|غرام|جم|ج))?/i },
+  { id: 'GOLD_LIRA_8G', pattern: /لير[ةه]\s*(?:ذهب\s*)?8(?:\s*(?:جرام|غرام|جم|ج))?/i },
+  { id: 'GOLD_MUJARA_14G', pattern: /مجار[ةه]\s*(?:ذهب\s*)?14(?:\s*(?:جرام|غرام|جم|ج))?|مجار[ةه]\s*ذهب/i },
+  { id: 'GOLD_CAST_24', pattern: /(?:ذهب\s*)?مسبوك\s*(?:عيار\s*)?24|(?:عيار\s*)?24\s*مسبوك/i },
+  { id: 'GOLD_CAST_18', pattern: /(?:ذهب\s*)?مسبوك\s*(?:عيار\s*)?18|(?:عيار\s*)?18\s*مسبوك/i },
+  { id: 'GOLD_SCRAP_21', pattern: /(?:ذهب\s*)?كسر\s*(?:الذهب\s*)?(?:عيار\s*)?21|(?:عيار\s*)?21\s*كسر/i },
+  { id: 'GOLD_SCRAP_18', pattern: /(?:ذهب\s*)?كسر\s*(?:الذهب\s*)?(?:عيار\s*)?18|(?:عيار\s*)?18\s*كسر/i },
+  { id: 'GOLD_EXT_21', pattern: /(?:ذهب\s*)?خارجي\s*(?:عيار\s*)?21|(?:عيار\s*)?21\s*خارجي/i },
+  { id: 'GOLD_EXT_18', pattern: /(?:ذهب\s*)?خارجي\s*(?:عيار\s*)?18|(?:عيار\s*)?18\s*خارجي/i },
+  { id: 'USD_JBANK', pattern: /\bjbank\b|(?:صكوك\s+|بصك\s+)?(?:ال)?جمهوري[ةه]/i },
+  { id: 'USD_BCD', pattern: /\bbcd\b|(?:صكوك\s+|بصك\s+)?(?:التجار[ةه]\s+والتنمي[ةه]|(?:ال)?تجار[ةه])/i },
+  { id: 'USD_NCB', pattern: /\bncb\b|التجاري\s+الوطني|(?:صكوك\s+|بصك\s+)?(?:ال)?تجاري/i },
+  { id: 'USD_AB', pattern: /(?:^|\s)ab(?:\s|$)|(?:صكوك\s+|بصك\s+)?(?:ال)?امان/i },
+  { id: 'USD_WB', pattern: /(?:^|\s)wb(?:\s|$)|(?:صكوك\s+|بصك\s+)?(?:ال)?وحد[ةه]/i },
+  { id: 'USD_CHECKS', pattern: /صكوك|شيكات|شيك|بصك|(?:^|\s)صك(?:\s|$)|🏦/i, exclude: /جمهوري|تجاري|تجار[ةه]|امان|وحد[ةه]/i },
+  { id: 'USD_TR', pattern: /حوال[ةهات]\s*تركي[اة]?|(?:^|\s)تركيا(?=$|\s)|🇹🇷/i, exclude: /فض[ةه]|سبائك|سبيك|ذهب|لير[ةه]/i },
+  { id: 'USD_AE', pattern: /حوال[ةهات]\s*(?:دبي|امارات)|(?:^|\s)دبي(?=$|\s)/i, exclude: /درهم/i },
+  { id: 'USD_CN', pattern: /حوال[ةهات]\s*(?:ال)?صين|حوال[ةهات]\s*صيني[ةه]/i, exclude: /يوان/i },
+  { id: 'GBP', pattern: /\bgbp\b|باوند|استرليني|جنيه\s*(?:است|تست)|جنيه\s*بريطان|💷|🇬🇧/i, exclude: /مصري|صك|شيك|حوال/i },
+  { id: 'EUR', pattern: /\beur\b|يورو|اليورو|💶|🇪🇺/i, exclude: /صك|شيك|حوال/i },
+  { id: 'EGP', pattern: /\begp\b|جنيه\s*مصري|مصري|مصر(?![ا-ي])|🇪🇬/i },
+  { id: 'TND', pattern: /\btnd\b|دينار\s*تونسي|تونسي|تونس(?![ا-ي])|🇹🇳/i },
+  { id: 'TRY', pattern: /\btry\b|لير[ةه]\s*تركي[اة]?|(?<!حوال[ةه]\s)(?<!حوالات\s)تركي(?![ا-ي])/i, exclude: /فض[ةه]|سبائك|سبيك|ذهب|حوال/i },
+  { id: 'QAR', pattern: /\bqar\b|ريال\s*قطري|قطري|🇶🇦/i },
+  { id: 'SAR', pattern: /\bsar\b|ريال\s*سعودي|سعودي|🇸🇦/i, exclude: /قطري/i },
+  { id: 'AED', pattern: /\baed\b|درهم\s*اماراتي|اماراتي|🇦🇪/i, exclude: /حوال|دبي/i },
+  { id: 'JOD', pattern: /\bjod\b|دينار\s*اردني|اردني|🇯🇴/i },
+  { id: 'BHD', pattern: /\bbhd\b|دينار\s*بحريني|بحريني|🇧🇭/i },
+  { id: 'KWD', pattern: /\bkwd\b|دينار\s*كويتي|كويتي|🇰🇼/i },
+  { id: 'CNY', pattern: /\bcny\b|يوان|🇨🇳/i, exclude: /حوال/i },
+  { id: 'USD', pattern: /\busd\b|دولا[رى]\s*امريك|دولار\s*كاش|الدولار|دولار|الخضراء|خضراء|كاش|💵|🇺🇸/i, exclude: /صك|شيك|بصك|حوال|دبي|ترك|صين|فض[ةه]|ذهب|كندي|استرالي/i }
+];
+
+function normalizeExtractionText(text: string): string {
+  const withAsciiDigits = text
+    .replace(/[\u0660-\u0669]/g, ch => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, ch => String(ch.charCodeAt(0) - 0x06F0))
+    .replace(/\u066B/g, '.')
+    .replace(/\u066C/g, ',')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, '')
+    .replace(/…/g, '...');
+  return stripArabicDiacritics(withAsciiDigits);
+}
+
+function normalizeLabelText(text: string): string {
+  return normalizeExtractionText(text)
+    .toLowerCase()
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseNumericRate(valStr: string): number {
+  const trimmed = valStr.trim();
+  if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(trimmed)) {
+    return parseFloat(trimmed.replace(/,/g, ''));
+  }
+  return parseFloat(trimmed.replace(/,/g, '.'));
+}
+
+interface QuoteSelection {
+  valStr: string;
+  priceType: 'buy' | 'single' | 'sell_fallback';
+  buyStr?: string;
+  sellStr?: string;
+}
+
+function extractQuoteFromSegment(segment: string, preferBuy: boolean): QuoteSelection | null {
+  const numPattern = '(?:\\d{1,3}(?:,\\d{3})+|\\d{1,6})(?:[.,]\\d{1,4})?';
+  const leftSep = '(?:^|[\\s=|/,:؛\\-–—(])';
+  const rightSep = '(?=$|[\\s=|/,:؛\\-–—)])';
+
+  const buyAfterRegex = new RegExp(
+    `${leftSep}(?:ال)?شراء\\s*[:=\\-]?\\s*(${numPattern})${rightSep}(?!\\s*(?:د\\.?ل|دينار|ليبي)?\\s*(?:ال)?بيع${rightSep})`,
+    'i'
+  );
+  const buyBeforeRegex = new RegExp(
+    `${leftSep}(${numPattern})\\s*(?:د\\.?ل|دينار|ليبي)?\\s*(?:ال)?شراء${rightSep}`,
+    'i'
+  );
+  const sellAfterRegex = new RegExp(
+    `${leftSep}(?:ال)?بيع\\s*[:=\\-]?\\s*(${numPattern})${rightSep}(?!\\s*(?:د\\.?ل|دينار|ليبي)?\\s*(?:ال)?شراء${rightSep})`,
+    'i'
+  );
+  const sellBeforeRegex = new RegExp(
+    `${leftSep}(${numPattern})\\s*(?:د\\.?ل|دينار|ليبي)?\\s*(?:ال)?بيع${rightSep}`,
+    'i'
+  );
+
+  const buyMatch = segment.match(buyAfterRegex) || segment.match(buyBeforeRegex);
+  const sellMatch = segment.match(sellAfterRegex) || segment.match(sellBeforeRegex);
+
+  const buyStr = buyMatch?.[1];
+  const sellStr = sellMatch?.[1];
+
+  if (buyStr && preferBuy) {
+    return { valStr: buyStr, priceType: 'buy', buyStr, sellStr };
+  }
+  if (sellStr && (!preferBuy || !buyStr)) {
+    return { valStr: sellStr, priceType: 'sell_fallback', buyStr, sellStr };
+  }
+  if (buyStr) {
+    return { valStr: buyStr, priceType: 'buy', buyStr, sellStr };
+  }
+
+  const numberMatches = Array.from(segment.matchAll(new RegExp(numPattern, 'g')));
+  const candidateNums: string[] = [];
+  for (const m of numberMatches) {
+    const val = m[0];
+    const idx = m.index ?? 0;
+    if (!isProbablyDateOrTime(segment, idx, val)) {
+      candidateNums.push(val);
+    }
+  }
+
+  if (candidateNums.length === 0) return null;
+  if (candidateNums.length === 1) {
+    return { valStr: candidateNums[0], priceType: 'single' };
+  }
+  return {
+    valStr: preferBuy ? candidateNums[0] : candidateNums[1],
+    priceType: 'single'
+  };
+}
+
+function splitAssignmentSegments(line: string): string[] {
+  const eqCount = (line.match(/=/g) || []).length;
+  if (eqCount >= 2 && line.includes('|')) {
+    return line.split('|').map(part => part.trim()).filter(Boolean);
+  }
+  return [line];
+}
+
+function splitLabelAndValue(segment: string): { label: string; valueSegment: string | null } {
+  const eqIdx = segment.indexOf('=');
+  if (eqIdx > 0) {
+    const left = segment.slice(0, eqIdx).trim();
+    const right = segment.slice(eqIdx + 1).trim();
+    if (left && right) {
+      return { label: left, valueSegment: right };
+    }
+  }
+
+  // Handle "currency: price" when ':' is not part of HH:MM
+  const colonMatch = segment.match(/^([^\n:]+?)(?<!\d):(?=\s*(?:[^\d]|$|\d+(?!\d*:)))(.+)$/);
+  if (colonMatch) {
+    const left = colonMatch[1].trim();
+    const right = colonMatch[2].trim();
+    if (left && right && /\d/.test(right)) {
+      return { label: left, valueSegment: right };
+    }
+  }
+
+  return { label: segment, valueSegment: null };
+}
+
+export function extractRatesDetailedFromText(
+  originalText: string,
+  options: ExtractRatesOptions = {}
+): DetailedExtractionResult {
+  const preferBuy = options.preferBuy !== false;
+  const includeSmartAliases = options.includeSmartAliases !== false;
+  const cleanText = normalizeExtractionText(originalText);
+
+  const results: ExtractedRateItem[] = [];
+  const unmatchedLines: string[] = [];
+  let duplicateCount = 0;
+  const foundCodes = new Set<string>();
+
+  type TermEntry = {
+    id: string;
+    name: string;
+    regex?: string;
+    min: number;
+    max: number;
+    isInverse: boolean;
+    flag: string;
+    compiledRegex?: RegExp;
+  };
+
+  const termMap = new Map<string, TermEntry>();
+  const compiledTerms: TermEntry[] = [];
+
+  for (const t of appConfig.terms) {
+    let compiledRegex: RegExp | undefined;
+    try {
+      compiledRegex = new RegExp(t.regex, 'i');
+    } catch {
+      compiledRegex = undefined;
+    }
+    const entry: TermEntry = { ...t, compiledRegex };
+    compiledTerms.push(entry);
+    termMap.set(t.id, entry);
+  }
+
+  if (includeSmartAliases) {
+    for (const [id, fallback] of Object.entries(EXTRACTION_FALLBACK_TERMS)) {
+      if (!termMap.has(id)) {
+        termMap.set(id, fallback);
       }
-      
+    }
+  }
+
+  const processTermValue = (term: TermEntry, valStr: string): number | null => {
+    let val = parseNumericRate(valStr);
+
+    if (term.id === 'GOLD_LIRA' && val < 500) return null;
+
+    if (term.id === 'TND') {
       if (val >= 100 && val <= 500) {
         val = val / 100;
       } else if (val >= 20 && val < 100) {
@@ -448,73 +672,147 @@ export const extractRatesFromText = (originalText: string) => {
         val = 1 / val;
       }
     }
-    
-    // Smart extraction for EGP
-    if (term.id === 'EGP') {
-      if (valStr.includes(',')) {
-        val = parseFloat(valStr.replace(/,/g, '.'));
-      }
+
+    if (term.id === 'EGP' || term.id === 'TRY') {
       if (val >= 10.0 && val <= 100.0) {
         val = val / 100;
       } else if (val >= 2.0 && val < 10.0) {
         val = 1 / val;
       }
     }
-    
-    // Smart extraction for TRY
-    if (term.id === 'TRY') {
-      if (valStr.includes(',')) {
-        val = parseFloat(valStr.replace(/,/g, '.'));
-      }
-      if (val >= 10.0 && val <= 100.0) {
-        val = val / 100;
-      } else if (val >= 2.0 && val < 10.0) {
-        val = 1 / val;
-      }
-    }
-    
+
     if (term.isInverse && val > 0) val = 1 / val;
-    
-    if (!isNaN(val) && val >= term.min && val <= term.max) {
+
+    if (Number.isFinite(val) && val >= term.min && val <= term.max) {
       return val;
     }
     return null;
   };
 
+  const buildItemFromQuote = (
+    term: TermEntry,
+    quote: QuoteSelection,
+    line: string
+  ): ExtractedRateItem | null => {
+    const val = processTermValue(term, quote.valStr);
+    if (val === null) return null;
+
+    const dateMatch = line.match(/\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2}/);
+    const extractedDate = dateMatch ? dateMatch[0] : undefined;
+    const buyParsed = quote.buyStr ? processTermValue(term, quote.buyStr) : null;
+    const sellParsed = quote.sellStr ? processTermValue(term, quote.sellStr) : null;
+
+    return {
+      code: term.id,
+      value: val,
+      date: extractedDate,
+      priceType: quote.priceType,
+      ...(buyParsed !== null ? { buyPrice: buyParsed } : {}),
+      ...(sellParsed !== null ? { sellPrice: sellParsed } : {}),
+      sourceLine: line
+    };
+  };
+
   const lines = cleanText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
 
   // 1. Line-by-line pass: prevents multi-line pasted text from bleeding across lines
-  if (lines.length > 1) {
-    for (const line of lines) {
-      for (const term of compiledTerms) {
-        if (foundCodes.has(term.id)) continue;
-        const match = line.match(term.compiledRegex);
-        if (!match) continue;
+  if (lines.length >= 1) {
+    for (const rawLine of lines) {
+      const segments = splitAssignmentSegments(rawLine);
+      for (const segment of segments) {
+        let matchedThisSegment = false;
+        const { label, valueSegment } = splitLabelAndValue(segment);
+        const normLabel = normalizeLabelText(label);
 
-        const capturedNums = match.slice(1).filter(Boolean);
-        let valStr: string | null = null;
-        if (capturedNums.length >= 2) {
-          const firstNum = capturedNums[0];
-          const secondNum = capturedNums[1];
-          const secondIndex = match.index! + match[0].indexOf(secondNum);
-          if (isProbablyDateOrTime(line, secondIndex, secondNum)) {
-            valStr = firstNum;
-          } else {
-            valStr = secondNum;
+        // 1a. Smart label-first rules (handles buy/sell pairs, truncated names, metals with weights)
+        if (includeSmartAliases) {
+          for (const rule of SMART_LINE_RULES) {
+            const term = termMap.get(rule.id);
+            if (!term) continue;
+
+            const labelMatch = normLabel.match(rule.pattern);
+            if (!labelMatch) continue;
+            if (rule.exclude && rule.exclude.test(normLabel)) continue;
+
+            if (foundCodes.has(term.id)) {
+              duplicateCount++;
+              matchedThisSegment = true;
+              break;
+            }
+
+            let targetValueSlice = valueSegment;
+            if (!targetValueSlice) {
+              const matchEnd = (labelMatch.index ?? 0) + labelMatch[0].length;
+              targetValueSlice = normLabel.slice(matchEnd).trim();
+              if (!targetValueSlice) targetValueSlice = segment;
+            }
+
+            const quote = extractQuoteFromSegment(targetValueSlice, preferBuy);
+            if (!quote) continue;
+
+            const item = buildItemFromQuote(term, quote, segment);
+            if (item) {
+              results.push(item);
+              foundCodes.add(term.id);
+              matchedThisSegment = true;
+              break;
+            }
           }
-        } else if (capturedNums.length === 1) {
-          valStr = capturedNums[0];
         }
 
-        if (valStr) {
-          const val = processTermValue(term, valStr);
-          if (val !== null) {
-            const dateMatch = line.match(/\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2}/);
-            const extractedDate = dateMatch ? dateMatch[0] : undefined;
-            results.push({ code: term.id, value: val, date: extractedDate });
-            foundCodes.add(term.id);
+        if (matchedThisSegment) continue;
+
+        // 1b. Configured regex rules fallback (supports custom user-defined rules)
+        for (const term of compiledTerms) {
+          if (!term.compiledRegex) continue;
+          const match = segment.match(term.compiledRegex);
+          if (!match) continue;
+
+          if (foundCodes.has(term.id)) {
+            duplicateCount++;
+            matchedThisSegment = true;
             break;
           }
+
+          const explicitQuote = (/(?:ال)?(?:شراء|بيع)/i.test(valueSegment || segment))
+            ? extractQuoteFromSegment(valueSegment || segment, preferBuy)
+            : null;
+
+          let item: ExtractedRateItem | null = null;
+          if (explicitQuote) {
+            item = buildItemFromQuote(term, explicitQuote, segment);
+          } else {
+            const capturedNums = match.slice(1).filter(Boolean);
+            let valStr: string | null = null;
+            if (capturedNums.length >= 2) {
+              const firstNum = capturedNums[0];
+              const secondNum = capturedNums[1];
+              const secondIndex = (match.index ?? 0) + match[0].indexOf(secondNum);
+              if (isProbablyDateOrTime(segment, secondIndex, secondNum)) {
+                valStr = firstNum;
+              } else {
+                valStr = preferBuy ? firstNum : secondNum;
+              }
+            } else if (capturedNums.length === 1) {
+              valStr = capturedNums[0];
+            }
+
+            if (valStr) {
+              item = buildItemFromQuote(term, { valStr, priceType: 'single' }, segment);
+            }
+          }
+
+          if (item) {
+            results.push(item);
+            foundCodes.add(term.id);
+            matchedThisSegment = true;
+            break;
+          }
+        }
+
+        // Track non-header lines that look like rate lines but could not be matched
+        if (!matchedThisSegment && /\d/.test(segment) && !/^\d{4}[-/]\d{2}[-/]\d{2}/.test(segment) && !/^\d{1,2}:\d{2}/.test(segment)) {
+          unmatchedLines.push(segment);
         }
       }
     }
@@ -522,51 +820,75 @@ export const extractRatesFromText = (originalText: string) => {
 
   // 2. Full-text pass for remaining terms or continuous single-paragraph announcements
   for (const term of compiledTerms) {
-    if (foundCodes.has(term.id)) continue;
+    if (foundCodes.has(term.id) || !term.compiledRegex) continue;
     const match = cleanText.match(term.compiledRegex);
     if (!match) continue;
 
-    let valStr = null;
-    const capturedNums = match.slice(1).filter(Boolean);
-    const firstCapturedNum = capturedNums[0];
-    const secondCapturedNum = capturedNums[1];
-    
-    if (firstCapturedNum) {
-      if (secondCapturedNum) {
-        const firstIndex = match.index! + match[0].indexOf(firstCapturedNum);
-        const secondIndex = match.index! + match[0].indexOf(secondCapturedNum);
-        const textBetween = cleanText.substring(firstIndex + firstCapturedNum.length, secondIndex);
-        
-        const isDifferentCurrency = /[\n=💶💷💎🪙]/.test(textBetween) || 
-                                     /(?:يورو|دولار|باوند|دينار|ليرة|ذهب|فضة|كسر|مسبوك|أونصة|عالميا|EUR|USD|GBP|TND|TRY|EGP)/i.test(textBetween);
-        
-        if (isProbablyDateOrTime(cleanText, secondIndex, secondCapturedNum) || isDifferentCurrency) {
-          valStr = firstCapturedNum;
+    const matchIndex = match.index ?? 0;
+    const lineStart = cleanText.lastIndexOf('\n', matchIndex) + 1;
+    let lineEnd = cleanText.indexOf('\n', matchIndex);
+    if (lineEnd === -1) lineEnd = cleanText.length;
+    const lineText = cleanText.substring(lineStart, lineEnd);
+
+    const explicitQuote = /(?:ال)?(?:شراء|بيع)/i.test(match[0])
+      ? extractQuoteFromSegment(match[0], preferBuy)
+      : null;
+
+    let item: ExtractedRateItem | null = null;
+    if (explicitQuote) {
+      item = buildItemFromQuote(term, explicitQuote, lineText);
+    } else {
+      let valStr: string | null = null;
+      const capturedNums = match.slice(1).filter(Boolean);
+      const firstCapturedNum = capturedNums[0];
+      const secondCapturedNum = capturedNums[1];
+
+      if (firstCapturedNum) {
+        if (secondCapturedNum) {
+          const firstIndex = matchIndex + match[0].indexOf(firstCapturedNum);
+          const secondIndex = matchIndex + match[0].indexOf(secondCapturedNum);
+          const textBetween = cleanText.substring(firstIndex + firstCapturedNum.length, secondIndex);
+
+          const isDifferentCurrency = /[\n=💶💷💎🪙]/.test(textBetween) ||
+            /(?:يورو|دولار|باوند|دينار|ليرة|ذهب|فضة|كسر|مسبوك|أونصة|أوقية|عالميا|EUR|USD|GBP|TND|TRY|EGP)/i.test(textBetween);
+
+          if (isProbablyDateOrTime(cleanText, secondIndex, secondCapturedNum) || isDifferentCurrency) {
+            valStr = firstCapturedNum;
+          } else {
+            valStr = preferBuy ? firstCapturedNum : secondCapturedNum;
+          }
         } else {
-          valStr = secondCapturedNum;
+          valStr = firstCapturedNum;
         }
-      } else {
-        valStr = firstCapturedNum;
+      }
+
+      if (valStr) {
+        item = buildItemFromQuote(term, { valStr, priceType: 'single' }, lineText);
       }
     }
 
-    if (valStr) {
-      const val = processTermValue(term, valStr);
-      if (val !== null) {
-        const matchIndex = match.index!;
-        const lineStart = cleanText.lastIndexOf('\n', matchIndex) + 1;
-        let lineEnd = cleanText.indexOf('\n', matchIndex);
-        if (lineEnd === -1) lineEnd = cleanText.length;
-        const lineText = cleanText.substring(lineStart, lineEnd);
-        
-        const dateMatch = lineText.match(/\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2}/);
-        const extractedDate = dateMatch ? dateMatch[0] : undefined;
-        results.push({ code: term.id, value: val, date: extractedDate });
-        foundCodes.add(term.id);
-      }
+    if (item) {
+      results.push(item);
+      foundCodes.add(term.id);
     }
   }
-  return results;
+
+  return {
+    items: results,
+    unmatchedLines,
+    duplicateCount
+  };
+}
+
+export const extractRatesFromText = (
+  originalText: string,
+  options: ExtractRatesOptions = {}
+): { code: string, value: number, date?: string }[] => {
+  return extractRatesDetailedFromText(originalText, options).items.map(({ code, value, date }) => ({
+    code,
+    value,
+    ...(date ? { date } : {})
+  }));
 };
 
 export async function fetchParallelRatesFromTelegram(): Promise<boolean | null> {

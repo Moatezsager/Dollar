@@ -1140,7 +1140,9 @@ function getBroadcastDisplayRank(u: { id?: string; name?: string }): number {
   if (id === 'GOLD_LIRA_8G') return 907;  // ليرة ذهب 8 جرام
   if (id === 'GOLD_LIRA_14G') return 908; // ليرة ذهب 14 جرام
   if (id === 'GOLD_MUJARA_14G') return 909; // مجارة ذهب 14
-  if (id === 'SILVER_CAST_1000' || id.startsWith('SILVER')) return 910; // مسبوك فضة
+  if (id === 'GOLD_OUNCE_24') return 910;  // أوقية ذهب 24
+  if (id === 'SILVER_CAST_1000') return 911; // مسبوك فضة
+  if (id === 'SILVER_BAR' || id.startsWith('SILVER')) return 912; // سبائك فضة
 
   // أي عملة أخرى تأتي في النهاية
   return 9999;

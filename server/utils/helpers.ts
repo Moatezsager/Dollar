@@ -30,7 +30,9 @@ export const METAL_IDS = [
   "GOLD_LIRA_8G",
   "GOLD_LIRA_14G",
   "GOLD_MUJARA_14G",
-  "SILVER_CAST_1000"
+  "GOLD_OUNCE_24",
+  "SILVER_CAST_1000",
+  "SILVER_BAR"
 ];
 
 export const ALLOWED_GOLD_IDS = [
@@ -43,7 +45,9 @@ export const ALLOWED_GOLD_IDS = [
   "GOLD_LIRA_8G",
   "GOLD_LIRA_14G",
   "GOLD_MUJARA_14G",
-  "SILVER_CAST_1000"
+  "GOLD_OUNCE_24",
+  "SILVER_CAST_1000",
+  "SILVER_BAR"
 ];
 
 /**

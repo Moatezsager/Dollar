@@ -1,9 +1,10 @@
 import express from 'express';
 import { rates } from '../../state';
-import { appConfig } from '../../config';
+import { appConfig, getAdminSafeConfig, saveConfigToSupabase } from '../../config';
 import { Rates } from '../../types';
 import { 
   extractRatesFromText,
+  extractRatesDetailedFromText,
   liveFeed,
   clearLiveFeed,
   isCblFetchEnabled, 
@@ -16,7 +17,29 @@ import {
   syncCheckRates 
 } from '../../services/db.service';
 import { updateStats } from '../../services/reporting.service';
+import { getIO } from '../../socket/socket.service';
 import { ALLOWED_GOLD_IDS } from '../../utils/helpers';
+
+const NEW_METAL_TERM_DEFAULTS: Record<string, { id: string; name: string; regex: string; min: number; max: number; isInverse: boolean; flag: string }> = {
+  GOLD_OUNCE_24: {
+    id: "GOLD_OUNCE_24",
+    name: "أوقية ذهب 24",
+    regex: "(?:أوقية|اوقية|أونصة|اونصة)(?:\\s*ذهب)?\\s*(?:عيار\\s*)?24(?:\\s*وزن\\s*\\d+(?:[\\.,]\\d+)?\\s*(?:جرام|غرام|جم|ج)?)?[^\\d\\n]{0,30}(\\d{1,6}(?:[\\.,]\\d+)?)",
+    min: 1000,
+    max: 200000,
+    isInverse: false,
+    flag: "gold"
+  },
+  SILVER_BAR: {
+    id: "SILVER_BAR",
+    name: "سبائك فضة",
+    regex: "(?:(?:سبائك|سبيكة)\\s*(?:ال)?فضة(?:\\s*\\([^)\\n]{1,30}\\))?|فضة\\s*(?:نادر\\s*التركية|سبائك|سبيكة))[^\\d\\n]{0,30}(\\d{1,5}(?:[\\.,]\\d+)?)(?:[^\\d\\n]{1,15}(\\d{1,5}(?:[\\.,]\\d+)?))?",
+    min: 1,
+    max: 1000,
+    isInverse: false,
+    flag: "silver"
+  }
+};
 
 async function notifyWorkerManualBroadcast(
   updates: { id: string; name: string; oldVal: number; newVal: number; flag: string }[],
@@ -183,11 +206,15 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
 
   // Manual Extract
   router.post('/manual-extract', async (req: express.Request, res: express.Response) => {
-    const { text } = req.body;
-    if (!text) return res.status(400).json({ success: false, message: "Text is required" });
-    
-    const cleanText = text;
-    const rawExtracted = extractRatesFromText(cleanText);
+    const { text } = req.body || {};
+    if (typeof text !== 'string' || !text.trim()) {
+      return res.status(400).json({ success: false, message: "Text is required" });
+    }
+    if (text.length > 50000) {
+      return res.status(400).json({ success: false, message: "Text exceeds maximum allowed length" });
+    }
+
+    const rawExtracted = extractRatesFromText(text, { preferBuy: true, includeSmartAliases: true });
     
     // Filter to keep only specific gold/metals if the term is a metal, while keeping other currencies
     const extracted = rawExtracted.filter(item => {
@@ -203,17 +230,23 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
     }
     
     let anyChanged = false;
+    let configChanged = false;
     const manualUpdates: {id: string, name: string, oldVal: number, newVal: number, flag: string}[] = [];
     for (const item of extracted) {
-      const currentVal = rates.parallel[item.code];
-      const term = appConfig.terms.find(t => t.id === item.code);
-      const hasChanged = true; // يتم معاملة جميع المدخلات اليدوية كتغييرات حقيقية لحفظها ونشرها فوراً بدون شروط
-      if (hasChanged) {
-        rates.previousParallel[item.code] = currentVal !== item.value ? (currentVal || item.value) : (rates.previousParallel[item.code] || currentVal || item.value);
-        rates.parallel[item.code] = item.value;
-        rates.lastChanged.parallel[item.code] = new Date().toISOString();
-        anyChanged = true;
+      let term = appConfig.terms.find(t => t.id === item.code);
+      if (!term && NEW_METAL_TERM_DEFAULTS[item.code]) {
+        const addedTerm = { ...NEW_METAL_TERM_DEFAULTS[item.code] };
+        appConfig.terms.push(addedTerm);
+        term = addedTerm;
+        configChanged = true;
       }
+
+      const currentVal = rates.parallel[item.code];
+      rates.previousParallel[item.code] = currentVal !== item.value ? (currentVal || item.value) : (rates.previousParallel[item.code] || currentVal || item.value);
+      rates.parallel[item.code] = item.value;
+      rates.lastChanged.parallel[item.code] = new Date().toISOString();
+      anyChanged = true;
+
       if (term) {
         manualUpdates.push({
           id: item.code,
@@ -225,6 +258,15 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       }
     }
     
+    if (configChanged) {
+      await saveConfigToSupabase(appConfig);
+      const io = getIO();
+      if (io) {
+        io.to('admin').emit('config_update', { config: getAdminSafeConfig() });
+        io.except('admin').emit('config_update', { config: { terms: appConfig.terms } });
+      }
+    }
+
     if (anyChanged || manualUpdates.length > 0) {
       await syncCheckRates("استخراج المشرف");
       await saveToSupabase();
@@ -294,17 +336,21 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
   // Extract from text
   router.post('/extract', async (req: express.Request, res: express.Response) => {
     try {
-      const { text } = req.body;
-      if (!text) {
+      const { text } = req.body || {};
+      if (typeof text !== 'string' || !text.trim()) {
         return res.status(400).json({ success: false, message: "No text provided" });
+      }
+      if (text.length > 50000) {
+        return res.status(400).json({ success: false, message: "Text exceeds maximum allowed length" });
       }
       
       const extractedRates: Record<string, number> = {};
       const extractedDates: Record<string, string> = {};
-      const rawResults = extractRatesFromText(text);
+      const extractedDetails: Record<string, { priceType: 'buy' | 'single' | 'sell_fallback'; buyPrice?: number; sellPrice?: number }> = {};
+      const detailed = extractRatesDetailedFromText(text, { preferBuy: true, includeSmartAliases: true });
       
       // Filter to keep only specific gold/metals if the term is a metal, while keeping other currencies
-      const results = rawResults.filter(item => {
+      const results = detailed.items.filter(item => {
         const isMetal = item.code === "GOLD" || item.code.startsWith("GOLD_") || item.code.startsWith("SILVER_");
         if (isMetal) {
           return ALLOWED_GOLD_IDS.includes(item.code);
@@ -317,12 +363,30 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         if (item.date) {
           extractedDates[item.code] = item.date;
         }
+        if (item.priceType) {
+          extractedDetails[item.code] = {
+            priceType: item.priceType,
+            ...(item.buyPrice !== undefined ? { buyPrice: item.buyPrice } : {}),
+            ...(item.sellPrice !== undefined ? { sellPrice: item.sellPrice } : {})
+          };
+        }
       }
 
       if (Object.keys(extractedRates).length > 0) {
-        res.json({ success: true, extractedRates, extractedDates });
+        res.json({
+          success: true,
+          extractedRates,
+          extractedDates,
+          extractedDetails,
+          unmatchedLines: detailed.unmatchedLines,
+          duplicateCount: detailed.duplicateCount
+        });
       } else {
-        res.json({ success: false, message: "لم يتمكن النظام من استخراج أي أسعار من النص المدخل" });
+        res.json({
+          success: false,
+          message: "لم يتمكن النظام من استخراج أي أسعار من النص المدخل",
+          unmatchedLines: detailed.unmatchedLines
+        });
       }
     } catch (err: any) {
       console.error("Extraction failed:", err);
@@ -335,26 +399,34 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
   // Manual Rates update
   router.post('/rates', async (req: express.Request, res: express.Response) => {
     try {
-      const { updates } = req.body;
-      if (!updates || typeof updates !== 'object') {
+      const { updates } = req.body || {};
+      if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
         return res.status(400).json({ success: false, message: "Invalid updates object" });
       }
 
       let anyChanged = false;
+      let configChanged = false;
       let checkPriceUpdate: number | null = null;
       let checkOldPrice: number | null = null;
       const changedCurrencies: {id: string, name: string, oldVal: number, newVal: number, flag: string}[] = [];
 
       for (const [code, value] of Object.entries(updates)) {
-        const numVal = parseFloat(value as string);
-        if (isNaN(numVal) || numVal <= 0) continue;
+        const numVal = typeof value === 'number' ? value : parseFloat(String(value));
+        if (!Number.isFinite(numVal) || numVal <= 0) continue;
 
         // التقاط أي تحديث يخص ثلاثي الصكوك
         if (code === 'USD_CHECKS' || code === 'USD_JBANK' || code === 'USD_NCB') {
           checkPriceUpdate = numVal;
         }
 
-        const term = appConfig.terms.find(t => t.id === code);
+        let term = appConfig.terms.find(t => t.id === code);
+        if (!term && NEW_METAL_TERM_DEFAULTS[code]) {
+          const addedTerm = { ...NEW_METAL_TERM_DEFAULTS[code] };
+          appConfig.terms.push(addedTerm);
+          term = addedTerm;
+          configChanged = true;
+        }
+
         const currentVal = rates.parallel[code];
         const hasChanged = true; // معاملة المدخلات اليدوية كتعديلات معتمدة ومطلوبة للنشر فوراً
         
@@ -409,6 +481,15 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
           newVal: checkPriceUpdate,
           flag: 'us'
         });
+      }
+
+      if (configChanged) {
+        await saveConfigToSupabase(appConfig);
+        const io = getIO();
+        if (io) {
+          io.to('admin').emit('config_update', { config: getAdminSafeConfig() });
+          io.except('admin').emit('config_update', { config: { terms: appConfig.terms } });
+        }
       }
 
       if (anyChanged || changedCurrencies.length > 0) {

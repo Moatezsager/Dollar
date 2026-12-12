@@ -34,7 +34,9 @@ const getSubLabel = (id: string, name: string) => {
   if (id.includes('GOLD_SCRAP_21')) return 'عيار 21 كسر';
   if (id.includes('GOLD_SCRAP_24')) return 'عيار 24 كسر';
   if (id.includes('GOLD_INGOT')) return 'سبيكة ذهب';
+  if (id === 'GOLD_OUNCE_24') return 'وزن 31.10 جرام';
   if (id.includes('GOLD_LIRA')) return 'وزن 8 جرام';
+  if (id === 'SILVER_BAR') return 'سبائك فضة';
   if (id.includes('SILVER')) return 'فضة نقية';
   if (id === 'USD') return 'دولار أمريكي';
   if (id === 'EUR') return 'يورو أوروبي';

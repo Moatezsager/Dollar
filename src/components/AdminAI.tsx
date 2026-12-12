@@ -13,7 +13,8 @@ import {
   Banknote, 
   CheckSquare, 
   Square,
-  Filter
+  Filter,
+  AlertTriangle
 } from 'lucide-react';
 import { format } from "date-fns";
 
@@ -27,7 +28,9 @@ const GOLD_METAL_IDS = [
   "GOLD_LIRA_8G",
   "GOLD_LIRA_14G",
   "GOLD_MUJARA_14G",
-  "SILVER_CAST_1000"
+  "GOLD_OUNCE_24",
+  "SILVER_CAST_1000",
+  "SILVER_BAR"
 ];
 
 // Fallback metadata for all parallel currencies and instruments
@@ -63,8 +66,22 @@ const CURRENCY_METADATA: Record<string, { name: string; flag?: string }> = {
   GOLD_LIRA_8G: { name: "ليرة ذهب 8 جرام", flag: "gold" },
   GOLD_LIRA_14G: { name: "ليرة ذهب 14 جرام", flag: "gold" },
   GOLD_MUJARA_14G: { name: "مجارة ذهب 14", flag: "gold" },
-  SILVER_CAST_1000: { name: "مسبوك فضة", flag: "silver" }
+  GOLD_OUNCE_24: { name: "أوقية ذهب 24", flag: "gold" },
+  SILVER_CAST_1000: { name: "مسبوك فضة", flag: "silver" },
+  SILVER_BAR: { name: "سبائك فضة", flag: "silver" }
 };
+
+interface ExtractedRateDetail {
+  priceType: 'buy' | 'single' | 'sell_fallback';
+  buyPrice?: number;
+  sellPrice?: number;
+}
+
+function formatAdminPrice(val: number): string {
+  if (!Number.isFinite(val)) return '0';
+  if (Number.isInteger(val)) return String(val);
+  return String(Number(val.toFixed(4)));
+}
 
 interface AdminAIProps {
   token: string;
@@ -79,6 +96,10 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
   const [aiText, setAiText] = useState("");
   const [extractedRates, setExtractedRates] = useState<Record<string, number> | null>(null);
   const [extractedDates, setExtractedDates] = useState<Record<string, string> | null>(null);
+  const [extractedDetails, setExtractedDetails] = useState<Record<string, ExtractedRateDetail>>({});
+  const [unmatchedLines, setUnmatchedLines] = useState<string[]>([]);
+  const [duplicateCount, setDuplicateCount] = useState(0);
+  const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
   const [currentRates, setCurrentRates] = useState<Record<string, number>>({});
   const [aiLoading, setAiLoading] = useState(false);
   const [filterTodayOnly, setFilterTodayOnly] = useState(true);
@@ -151,6 +172,7 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
     if (!hasAny) {
       return false;
     }
+    setDraftInputs({});
     setExtractedRates(filteredRates);
     setExtractedDates(filteredDates);
     return true;
@@ -172,16 +194,24 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
         body: JSON.stringify({ text: aiText })
       });
       const data = await res.json();
+      setUnmatchedLines(Array.isArray(data.unmatchedLines) ? data.unmatchedLines : []);
+      setDuplicateCount(typeof data.duplicateCount === 'number' ? data.duplicateCount : 0);
+      setExtractedDetails(data.extractedDetails && typeof data.extractedDetails === 'object' ? data.extractedDetails : {});
+
       if (data.success && data.extractedRates) {
+        setDraftInputs({});
         const hasData = processExtractedData(data.extractedRates, data.extractedDates);
         if (hasData) {
           setActiveCategory('text');
-          setSuccess(`تم استخراج ${Object.keys(data.extractedRates).length} سعر بنجاح`);
+          const count = Object.keys(data.extractedRates).length;
+          setSuccess(`تم استخراج ${count} سعر بنجاح مع اعتماد أسعار الشراء`);
           scrollToTable();
         } else {
           setError("لم يتم العثور على أسعار مطابقة");
         }
       } else {
+        setExtractedRates(null);
+        setExtractedDates(null);
         setError(data.message || "فشل استخراج الأسعار");
       }
     } catch (err) {
@@ -204,6 +234,10 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
         }
       });
       const data = await res.json();
+      setExtractedDetails({});
+      setUnmatchedLines([]);
+      setDuplicateCount(0);
+      setDraftInputs({});
       if (data.success && data.extractedRates) {
         const hasData = processExtractedData(data.extractedRates, data.extractedDates);
         if (hasData) {
@@ -257,6 +291,10 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
 
       setExtractedRates(newRates);
       setExtractedDates(null);
+      setExtractedDetails({});
+      setUnmatchedLines([]);
+      setDuplicateCount(0);
+      setDraftInputs({});
       setActiveCategory('currencies');
       setSuccess(`تم استخراج وعرض جميع أسعار العملات (${Object.keys(newRates).length} عملة) من قاعدة البيانات لتعديلها`);
       scrollToTable();
@@ -282,6 +320,10 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
 
       setExtractedRates(newRates);
       setExtractedDates(null);
+      setExtractedDetails({});
+      setUnmatchedLines([]);
+      setDuplicateCount(0);
+      setDraftInputs({});
       setActiveCategory('gold');
       setSuccess(`تم استخراج وعرض جميع أصناف الذهب والمعادن (${Object.keys(newRates).length} أصناف) من قاعدة البيانات`);
       scrollToTable();
@@ -310,11 +352,19 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
     if (!extractedRates) return;
     
     const updatesToSend: Record<string, number> = {};
-    Object.entries(extractedRates).forEach(([k, v]) => {
-      if (!k.startsWith('_') && !(extractedRates as any)[`_skip_${k}`]) {
+    for (const [k, v] of Object.entries(extractedRates)) {
+      if (k.startsWith('_') || (extractedRates as any)[`_skip_${k}`]) continue;
+      if (draftInputs[k] !== undefined) {
+        const draftNum = parseFloat(draftInputs[k]);
+        if (!draftInputs[k].trim() || !Number.isFinite(draftNum) || draftNum <= 0) {
+          setError("يرجى إدخال سعر صحيح أكبر من صفر لجميع الأصناف المحددة");
+          return;
+        }
+        updatesToSend[k] = draftNum;
+      } else {
         updatesToSend[k] = v as number;
       }
-    });
+    }
 
     if (Object.keys(updatesToSend).length === 0) {
       setError("لم يتم تحديد أي أسعار للتحديث، يرجى تحديد العملات المراد تعديلها");
@@ -338,6 +388,10 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
         setSuccess(data.message || `تم تحديث وحفظ ${Object.keys(updatesToSend).length} من الأسعار ونشرها فوراً بدون شروط بنجاح`);
         setExtractedRates(null);
         setExtractedDates(null);
+        setExtractedDetails({});
+        setUnmatchedLines([]);
+        setDuplicateCount(0);
+        setDraftInputs({});
         setAiText("");
         await fetchCurrentRates();
         triggerRefresh();
@@ -350,12 +404,38 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
     setAiLoading(false);
   };
 
+  const handlePriceInputChange = (key: string, raw: string) => {
+    setDraftInputs(prev => ({ ...prev, [key]: raw }));
+    const parsed = parseFloat(raw);
+    if (!Number.isNaN(parsed) && Number.isFinite(parsed) && parsed >= 0) {
+      const updated = { ...extractedRates, [key]: parsed };
+      if (['USD_CHECKS', 'USD_JBANK', 'USD_NCB'].includes(key)) {
+        if (updated['USD_CHECKS'] !== undefined) updated['USD_CHECKS'] = parsed;
+        if (updated['USD_JBANK'] !== undefined) updated['USD_JBANK'] = parsed;
+        if (updated['USD_NCB'] !== undefined) updated['USD_NCB'] = parsed;
+      }
+      setExtractedRates(updated as Record<string, number>);
+    }
+  };
+
+  const handleToggleItem = (key: string, checked: boolean) => {
+    if (!extractedRates) return;
+    const newRates = { ...extractedRates };
+    if (!checked) (newRates as any)[`_skip_${key}`] = true;
+    else delete (newRates as any)[`_skip_${key}`];
+    setExtractedRates(newRates);
+  };
+
   const selectedCount = extractedRates 
     ? Object.keys(extractedRates).filter(k => !k.startsWith('_') && !(extractedRates as any)[`_skip_${k}`]).length
     : 0;
 
   const totalCount = extractedRates 
     ? Object.keys(extractedRates).filter(k => !k.startsWith('_')).length
+    : 0;
+
+  const buyCount = extractedRates
+    ? Object.keys(extractedRates).filter(k => !k.startsWith('_') && extractedDetails[k]?.priceType === 'buy').length
     : 0;
 
   return (
@@ -449,7 +529,7 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
           <div className="flex-1">
             <h2 className="text-2xl font-black text-white mb-1">استخراج الأسعار من النصوص</h2>
             <p className="text-sm text-slate-400 leading-relaxed">
-              الصق نص أسعار السوق أو قائمة أسعار الذهب والعملات (سطر بسطر أو فقرة)، وسيقوم المستخرج بالتعرف على كافة العملات وأصناف الذهب تلقائياً.
+              الصق نص أسعار السوق أو قائمة الذهب والفضة والحوالات، وسيتم التعرف على الأسعار المختصرة واختيار <span className="text-emerald-400 font-bold">سعر الشراء</span> تلقائياً عند وجود أسعار شراء وبيع.
             </p>
           </div>
         </div>
@@ -458,16 +538,18 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
           <textarea
             value={aiText}
             onChange={(e) => setAiText(e.target.value)}
-            placeholder={`الصق النص هنا... مثال قائمة الذهب:\nذهب مسبوك18 1016\nذهب خارجي18 55\nذهب خارجي21 56\nكسر 18 57\nكسر 21 58\nمسبوك 24 59\nليرة ذهب 8 جرام 60\nليرة ذهب 14 جرام 61\nمجارة ذهب 14 62\nمسبوك فضة 63`}
-            className="w-full h-44 bg-black/40 border border-slate-700/50 rounded-2xl p-5 text-sm text-white focus:outline-none focus:border-emerald-500/40 focus:ring-1 focus:ring-emerald-500/20 transition-all resize-none font-mono leading-relaxed placeholder:text-zinc-600 placeholder:font-sans"
+            placeholder={`الصق النص هنا... مثال:\nأوقية 24 وزن 31.10 جرام = 44460\nسبائك فضة (نادر التركية) = 16.55\nذهب مسبوك 18 = 1050\nحوالة تركيا = شراء 11.62 | بيع 11.6175\nدولار أمريك... = شراء 11.53 | بيع 11.5275\nجنيه است... = شراء 14.75 | بيع 14.73`}
+            className="w-full h-48 bg-black/40 border border-slate-700/50 rounded-2xl p-5 text-sm text-white focus:outline-none focus:border-emerald-500/40 focus:ring-1 focus:ring-emerald-500/20 transition-all resize-y font-mono leading-relaxed placeholder:text-zinc-600 placeholder:font-sans"
             dir="auto"
           />
           {aiText && (
             <button
-              onClick={() => { setAiText(''); setExtractedRates(null); }}
-              className="absolute top-3 left-3 w-7 h-7 rounded-full bg-white/5 hover:bg-white/10 transition-all flex items-center justify-center text-slate-500 hover:text-white"
+              type="button"
+              aria-label="مسح النص"
+              onClick={() => { setAiText(''); setExtractedRates(null); setExtractedDetails({}); setUnmatchedLines([]); setDuplicateCount(0); setDraftInputs({}); }}
+              className="absolute top-3 left-3 w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 transition-all flex items-center justify-center text-slate-400 hover:text-white cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -518,6 +600,20 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
           />
           استخراج وجلب أسعار اليوم فقط (عند توفر تواريخ في النص)
         </label>
+
+        {unmatchedLines.length > 0 && (
+          <div className="mt-4 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-xs text-amber-200/90 space-y-1.5">
+            <div className="flex items-center gap-2 font-bold text-amber-300">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>سطور لم يتم التعرف عليها ({unmatchedLines.length}):</span>
+            </div>
+            <ul className="space-y-1 pr-6 list-disc font-mono text-[11px] text-amber-100/80" dir="auto">
+              {unmatchedLines.slice(0, 8).map((line, idx) => (
+                <li key={idx} className="truncate">{line}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       {/* Rates Table Section */}
@@ -530,23 +626,37 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
             exit={{ opacity: 0, y: -20 }}
             className="bg-white/[0.02] border border-slate-800/60 rounded-[2rem] overflow-hidden scroll-mt-6"
           >
-            <div className="p-6 border-b border-slate-800/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="p-5 sm:p-6 border-b border-slate-800/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div>
-                <h3 className="text-lg font-black text-white flex items-center gap-3">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                  {activeCategory === 'currencies' && 'جدول أسعار العملات الموازية'}
-                  {activeCategory === 'gold' && 'جدول أسعار الذهب والمعادن'}
-                  {activeCategory === 'text' && 'الأسعار المستخرجة من النص'}
-                  <span className="text-xs font-mono bg-emerald-500/10 text-emerald-400 px-2.5 py-1 rounded-full border border-emerald-500/20">
-                    تم تحديد {selectedCount} من {totalCount}
+                <h3 className="text-lg font-black text-white flex items-center gap-2.5">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <span>
+                    {activeCategory === 'currencies' && 'جدول أسعار العملات الموازية'}
+                    {activeCategory === 'gold' && 'جدول أسعار الذهب والمعادن'}
+                    {activeCategory === 'text' && 'الأسعار المستخرجة من النص'}
                   </span>
                 </h3>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400 tabular-nums">
+                  <span>تم تحديد {selectedCount} من {totalCount}</span>
+                  {buyCount > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-emerald-400 font-semibold">أسعار شراء معتمدة: {buyCount}</span>
+                    </>
+                  )}
+                  {duplicateCount > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>بنود مكررة مدمجة: {duplicateCount}</span>
+                    </>
+                  )}
+                </div>
               </div>
               <div className="flex gap-2 items-center flex-wrap">
                 <button
                   type="button"
                   onClick={() => handleSelectAll(true)}
-                  className="flex items-center gap-1.5 text-xs text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-1.5 rounded-xl border border-emerald-500/20 transition-all font-bold"
+                  className="flex items-center gap-1.5 min-h-[40px] text-xs text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-2 rounded-xl border border-emerald-500/20 transition-all font-bold whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <CheckSquare className="w-3.5 h-3.5" />
                   تحديد الكل
@@ -554,29 +664,122 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
                 <button
                   type="button"
                   onClick={() => handleSelectAll(false)}
-                  className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded-xl border border-white/10 transition-all font-bold"
+                  className="flex items-center gap-1.5 min-h-[40px] text-xs text-slate-400 hover:text-white bg-white/5 hover:bg-white/10 px-3.5 py-2 rounded-xl border border-white/10 transition-all font-bold whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Square className="w-3.5 h-3.5" />
                   إلغاء تحديد الكل
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setExtractedRates(null); setExtractedDates(null); }}
-                  className="text-xs text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-1.5 rounded-xl border border-rose-500/20 transition-all font-bold"
+                  onClick={() => { setExtractedRates(null); setExtractedDates(null); setExtractedDetails({}); setDraftInputs({}); }}
+                  className="min-h-[40px] text-xs text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 px-3.5 py-2 rounded-xl border border-rose-500/20 transition-all font-bold whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   إغلاق الجدول
                 </button>
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Cards View */}
+            <div className="md:hidden divide-y divide-white/[0.05]">
+              {Object.entries(extractedRates)
+                .filter(([k]) => !k.startsWith('_'))
+                .map(([key, newValue]) => {
+                  const numVal = newValue as number;
+                  const currentVal = currentRates[key] || 0;
+                  const diff = numVal - currentVal;
+                  const isUp = diff > 0.0001;
+                  const isDown = diff < -0.0001;
+                  const isSkipped = !!(extractedRates as any)[`_skip_${key}`];
+                  const term = config?.terms?.find((t: any) => t.id === key);
+                  const meta = CURRENCY_METADATA[key];
+                  const displayName = term ? term.name : (meta ? meta.name : key);
+                  const detail = extractedDetails[key];
+                  const inputValue = draftInputs[key] !== undefined ? draftInputs[key] : formatAdminPrice(numVal);
+
+                  return (
+                    <div
+                      key={`mobile-${key}`}
+                      className={`p-4 space-y-3 transition-opacity ${isSkipped ? 'opacity-40' : ''}`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <label className="flex items-center gap-3 cursor-pointer min-w-0 flex-1">
+                          <input
+                            type="checkbox"
+                            className="w-5 h-5 rounded accent-emerald-500 cursor-pointer shrink-0"
+                            checked={!isSkipped}
+                            onChange={(e) => handleToggleItem(key, e.target.checked)}
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-white text-sm truncate">{displayName}</div>
+                            <div className="text-[11px] text-zinc-500 font-mono">{key}</div>
+                          </div>
+                        </label>
+                        {!isSkipped && Math.abs(diff) > 0.0001 && (
+                          <div className={`inline-flex items-center gap-1 text-xs font-bold font-mono tabular-nums shrink-0 ${
+                            isUp ? 'text-emerald-400' : 'text-rose-400'
+                          }`}>
+                            {isUp ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
+                            <span>{formatAdminPrice(Math.abs(diff))}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 items-center">
+                        <div className="bg-black/30 border border-white/[0.05] rounded-xl px-3 py-2">
+                          <div className="text-[11px] text-zinc-500 mb-0.5">السعر الحالي</div>
+                          <div className="text-sm font-mono tabular-nums font-semibold text-zinc-300">
+                            {currentVal > 0 ? formatAdminPrice(currentVal) : '—'}
+                          </div>
+                        </div>
+                        <div>
+                          <label className="sr-only" htmlFor={`mobile-price-${key}`}>{displayName}</label>
+                          <input
+                            id={`mobile-price-${key}`}
+                            type="number"
+                            step="any"
+                            value={inputValue}
+                            onChange={(e) => handlePriceInputChange(key, e.target.value)}
+                            disabled={isSkipped}
+                            className={`w-full min-h-[44px] text-center bg-black/50 border ${
+                              isSkipped
+                                ? 'border-transparent text-zinc-600'
+                                : 'border-emerald-500/40 text-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20'
+                            } rounded-xl px-3 py-2 text-sm font-black font-mono tabular-nums transition-all outline-none`}
+                          />
+                        </div>
+                      </div>
+
+                      {(detail?.priceType === 'buy' || detail?.priceType === 'sell_fallback' || (extractedDates && extractedDates[key])) && (
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-400 tabular-nums">
+                          {detail?.priceType === 'buy' && (
+                            <span className="text-emerald-400">
+                              سعر الشراء{detail.sellPrice !== undefined ? ` · البيع ${formatAdminPrice(detail.sellPrice)}` : ''}
+                            </span>
+                          )}
+                          {detail?.priceType === 'sell_fallback' && (
+                            <span className="text-amber-400">سعر البيع (لم يتوفر شراء)</span>
+                          )}
+                          {extractedDates && extractedDates[key] && (
+                            <span className="font-mono text-zinc-500">
+                              {format(new Date(extractedDates[key]), "yyyy-MM-dd HH:mm")}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+
+            {/* Desktop Table View */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full">
                 <thead>
-                  <tr className="border-b border-slate-800/60 text-[11px] text-zinc-500 font-black uppercase tracking-widest bg-black/20">
+                  <tr className="border-b border-slate-800/60 text-[11px] text-zinc-500 font-black bg-black/20">
                     <th className="p-4 text-center w-12">تحديد</th>
                     <th className="p-4 text-right">العملة / الصنف</th>
                     <th className="p-4 text-center">السعر الحالي في النظام</th>
-                    <th className="p-4 text-center">السعر الجديد (قابل للتعديل ✏️)</th>
+                    <th className="p-4 text-center">السعر الجديد (قابل للتعديل)</th>
                     <th className="p-4 text-center">تاريخ المصدر</th>
                     <th className="p-4 text-center">التغيير</th>
                   </tr>
@@ -585,14 +788,17 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
                   {Object.entries(extractedRates)
                     .filter(([k]) => !k.startsWith('_'))
                     .map(([key, newValue]) => {
+                      const numVal = newValue as number;
                       const currentVal = currentRates[key] || 0;
-                      const diff = (newValue as number) - currentVal;
-                      const isUp = diff > 0.001;
-                      const isDown = diff < -0.001;
+                      const diff = numVal - currentVal;
+                      const isUp = diff > 0.0001;
+                      const isDown = diff < -0.0001;
                       const isSkipped = !!(extractedRates as any)[`_skip_${key}`];
                       const term = config?.terms?.find((t: any) => t.id === key);
                       const meta = CURRENCY_METADATA[key];
                       const displayName = term ? term.name : (meta ? meta.name : key);
+                      const detail = extractedDetails[key];
+                      const inputValue = draftInputs[key] !== undefined ? draftInputs[key] : formatAdminPrice(numVal);
 
                       return (
                         <tr
@@ -604,12 +810,7 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
                               type="checkbox"
                               className="w-4 h-4 rounded accent-emerald-500 cursor-pointer"
                               checked={!isSkipped}
-                              onChange={(e) => {
-                                const newRates = { ...extractedRates };
-                                if (!e.target.checked) (newRates as any)[`_skip_${key}`] = true;
-                                else delete (newRates as any)[`_skip_${key}`];
-                                setExtractedRates(newRates);
-                              }}
+                              onChange={(e) => handleToggleItem(key, e.target.checked)}
                             />
                           </td>
                           <td className="p-4">
@@ -625,42 +826,43 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
                                 <div className="font-bold text-white text-sm">
                                   {displayName}
                                 </div>
-                                <div className="text-[10px] text-zinc-500 font-mono tracking-wider">{key}</div>
+                                <div className="text-[11px] text-zinc-500 font-mono tracking-wider">{key}</div>
                               </div>
                             </div>
                           </td>
                           <td className="p-4 text-center">
-                            <span className="text-zinc-400 font-mono text-sm font-semibold">
-                              {currentVal > 0 ? (currentVal % 1 === 0 ? currentVal : currentVal.toFixed(3)) : '—'}
+                            <span className="text-zinc-400 font-mono tabular-nums text-sm font-semibold">
+                              {currentVal > 0 ? formatAdminPrice(currentVal) : '—'}
                             </span>
                           </td>
                           <td className="p-4 text-center">
-                            <input
-                              type="number"
-                              step="0.001"
-                              value={newValue as number}
-                              onChange={(e) => {
-                                const v = parseFloat(e.target.value);
-                                if (!isNaN(v)) {
-                                  const updated = { ...extractedRates, [key]: v };
-                                  if (['USD_CHECKS', 'USD_JBANK', 'USD_NCB'].includes(key)) {
-                                    if (updated['USD_CHECKS'] !== undefined) updated['USD_CHECKS'] = v;
-                                    if (updated['USD_JBANK'] !== undefined) updated['USD_JBANK'] = v;
-                                    if (updated['USD_NCB'] !== undefined) updated['USD_NCB'] = v;
-                                  }
-                                  setExtractedRates(updated);
-                                }
-                              }}
-                              disabled={isSkipped}
-                              className={`w-32 text-center bg-black/50 border ${
-                                isSkipped 
-                                  ? 'border-transparent text-zinc-600' 
-                                  : 'border-emerald-500/40 text-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20'
-                              } rounded-xl px-3 py-2 text-sm font-black font-mono transition-all outline-none`}
-                            />
+                            <div className="flex flex-col items-center gap-1">
+                              <input
+                                type="number"
+                                step="any"
+                                value={inputValue}
+                                onChange={(e) => handlePriceInputChange(key, e.target.value)}
+                                disabled={isSkipped}
+                                className={`w-36 text-center bg-black/50 border ${
+                                  isSkipped 
+                                    ? 'border-transparent text-zinc-600' 
+                                    : 'border-emerald-500/40 text-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20'
+                                } rounded-xl px-3 py-2 text-sm font-black font-mono tabular-nums transition-all outline-none`}
+                              />
+                              {detail?.priceType === 'buy' && (
+                                <span className="text-[11px] text-emerald-400/90 tabular-nums">
+                                  شراء{detail.sellPrice !== undefined ? ` · البيع ${formatAdminPrice(detail.sellPrice)}` : ''}
+                                </span>
+                              )}
+                              {detail?.priceType === 'sell_fallback' && (
+                                <span className="text-[11px] text-amber-400/90">
+                                  بيع (لم يتوفر شراء)
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="p-4 text-center">
-                            <div className="text-xs text-zinc-500 font-mono">
+                            <div className="text-xs text-zinc-500 font-mono tabular-nums">
                               {extractedDates && extractedDates[key] 
                                 ? format(new Date(extractedDates[key]), "yyyy-MM-dd HH:mm") 
                                 : <span className="text-zinc-600">—</span>}
@@ -668,12 +870,11 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
                           </td>
                           <td className="p-4 text-center">
                             {!isSkipped && Math.abs(diff) > 0.0001 ? (
-                              <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-bold ${
-                                isUp ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' :
-                                'bg-rose-500/10 border-rose-500/20 text-rose-400'
+                              <div className={`inline-flex items-center gap-1 text-xs font-bold tabular-nums ${
+                                isUp ? 'text-emerald-400' : 'text-rose-400'
                               }`}>
                                 {isUp ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
-                                <span className="font-mono">{Math.abs(diff) % 1 === 0 ? Math.abs(diff) : Math.abs(diff).toFixed(3)}</span>
+                                <span className="font-mono">{formatAdminPrice(Math.abs(diff))}</span>
                               </div>
                             ) : (
                               <span className="text-zinc-600 text-xs font-mono">—</span>
@@ -689,10 +890,9 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
             <div className="p-6 border-t border-slate-800/60 bg-black/30 flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="flex flex-col gap-1 text-sm text-slate-300">
                 <div>
-                  سيتم تحديث وحفظ <span className="text-emerald-400 font-black">{selectedCount}</span> أسعار محددة في قاعدة البيانات
+                  سيتم تحديث وحفظ <span className="text-emerald-400 font-black tabular-nums">{selectedCount}</span> أسعار محددة في قاعدة البيانات
                 </div>
                 <div className="text-xs text-amber-400/90 flex items-center gap-1.5 font-medium">
-                  <span>⚡</span>
                   <span>نشر تلقائي فوري ومباشر لجميع الأسعار المحددة بدون أي قيود أو فترات انتظار</span>
                 </div>
               </div>

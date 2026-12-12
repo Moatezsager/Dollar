@@ -47,7 +47,7 @@ export function buildCurrencyReport(input: CurrencyReportInput, now = Date.now()
     ? (Math.round(last.value * 10000) - Math.round(first.value * 10000)) / 10000
     : last.value - first.value;
   const isMetal = METAL_IDS.includes(input.code);
-  const unit = !isMetal ? 'لكل وحدة من العملة' : /LIRA|MUJARA/.test(input.code) ? 'للقطعة' : 'لكل غرام';
+  const unit = !isMetal ? 'لكل وحدة من العملة' : /LIRA|MUJARA|OUNCE/.test(input.code) ? 'للقطعة' : 'لكل غرام';
   const conversion = input.amount !== null && Number.isFinite(input.amount) && input.amount >= 0 && Number.isFinite(input.amount * input.price)
     ? { amount: input.amount, total: input.amount * input.price } : null;
   const advanced = Object.values(input.advanced).every(value => Number.isFinite(value) && value > 0) &&

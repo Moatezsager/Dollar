@@ -1,7 +1,7 @@
 import express from 'express';
 import { rates } from '../../state';
 import { appConfig, getAdminSafeConfig, saveConfigToSupabase } from '../../config';
-import { Rates } from '../../types';
+import { PriceChangeLog, Rates } from '../../types';
 import { 
   extractRatesFromText,
   extractRatesDetailedFromText,
@@ -12,13 +12,75 @@ import {
   getCblStatusInfo 
 } from '../../services/scraper.service';
 import { 
+  initializeRatesFromDB,
   saveToSupabase, 
-  logPriceChange, 
+  logPriceChange,
+  logPriceChangesBatch, 
   syncCheckRates 
 } from '../../services/db.service';
 import { updateStats } from '../../services/reporting.service';
 import { getIO } from '../../socket/socket.service';
 import { ALLOWED_GOLD_IDS } from '../../utils/helpers';
+
+const ADMIN_CURRENCY_LABELS: Record<string, { name: string; flag: string }> = {
+  USD: { name: "دولار أمريكي (كاش)", flag: "us" },
+  USD_CHECKS: { name: "دولار أمريكي (صكوك)", flag: "us" },
+  USD_JBANK: { name: "صكوك الجمهورية", flag: "us" },
+  USD_BCD: { name: "صكوك التجارة", flag: "us" },
+  USD_NCB: { name: "صكوك التجاري", flag: "us" },
+  USD_AB: { name: "صكوك الأمان", flag: "us" },
+  USD_WB: { name: "صكوك الوحدة", flag: "us" },
+  EUR: { name: "يورو", flag: "eu" },
+  GBP: { name: "جنيه إسترليني", flag: "gb" },
+  TND: { name: "دينار تونسي", flag: "tn" },
+  TRY: { name: "ليرة تركية", flag: "tr" },
+  EGP: { name: "جنيه مصري", flag: "eg" },
+  USD_TR: { name: "حوالات تركيا", flag: "tr" },
+  USD_AE: { name: "حوالات دبي", flag: "ae" },
+  USD_CN: { name: "حوالات الصين", flag: "cn" },
+  AED: { name: "درهم إماراتي", flag: "ae" },
+  SAR: { name: "ريال سعودي", flag: "sa" },
+  QAR: { name: "ريال قطري", flag: "qa" },
+  JOD: { name: "دينار أردني", flag: "jo" },
+  BHD: { name: "دينار بحريني", flag: "bh" },
+  KWD: { name: "دينار كويتي", flag: "kw" },
+  CNY: { name: "يوان صيني", flag: "cn" },
+  GOLD_EXT_18: { name: "ذهب خارجي 18", flag: "gold" },
+  GOLD_EXT_21: { name: "ذهب خارجي 21", flag: "gold" },
+  GOLD_SCRAP_18: { name: "ذهب كسر 18", flag: "gold" },
+  GOLD_SCRAP_21: { name: "ذهب كسر 21", flag: "gold" },
+  GOLD_CAST_18: { name: "ذهب مسبوك 18", flag: "gold" },
+  GOLD_CAST_24: { name: "ذهب مسبوك 24", flag: "gold" },
+  GOLD_LIRA_8G: { name: "ليرة ذهب 8 جرام", flag: "gold" },
+  GOLD_LIRA_14G: { name: "ليرة ذهب 14 جرام", flag: "gold" },
+  GOLD_MUJARA_14G: { name: "مجارة ذهب 14", flag: "gold" },
+  GOLD_OUNCE_24: { name: "أوقية ذهب 24", flag: "gold" },
+  SILVER_CAST_1000: { name: "مسبوك فضة", flag: "silver" },
+  SILVER_BAR: { name: "سبائك فضة", flag: "silver" }
+};
+
+function writePriceChangeLogs(changes: PriceChangeLog[]): Promise<void> {
+  if (typeof logPriceChangesBatch === 'function') {
+    return logPriceChangesBatch(changes);
+  }
+  return Promise.all(changes.map(change => logPriceChange(change))).then(() => undefined);
+}
+
+function snapshotParallelState() {
+  return {
+    parallel: { ...rates.parallel },
+    previousParallel: { ...rates.previousParallel },
+    lastChangedParallel: { ...rates.lastChanged.parallel },
+    lastUpdated: rates.lastUpdated
+  };
+}
+
+function restoreParallelState(snapshot: ReturnType<typeof snapshotParallelState>) {
+  rates.parallel = snapshot.parallel;
+  rates.previousParallel = snapshot.previousParallel;
+  rates.lastChanged.parallel = snapshot.lastChangedParallel;
+  rates.lastUpdated = snapshot.lastUpdated;
+}
 
 const NEW_METAL_TERM_DEFAULTS: Record<string, { id: string; name: string; regex: string; min: number; max: number; isInverse: boolean; flag: string }> = {
   GOLD_OUNCE_24: {
@@ -43,7 +105,8 @@ const NEW_METAL_TERM_DEFAULTS: Record<string, { id: string; name: string; regex:
 
 async function notifyWorkerManualBroadcast(
   updates: { id: string; name: string; oldVal: number; newVal: number; flag: string }[],
-  target: 'all' | 'telegram' | 'facebook' = 'all'
+  target: 'all' | 'telegram' | 'facebook' = 'all',
+  timeoutMs = 10000
 ): Promise<void> {
   const workerUrl = (process.env.WORKER_SERVER_URL || '').trim();
   const secret = (process.env.WORKER_INTERNAL_SECRET || '').trim();
@@ -59,7 +122,7 @@ async function notifyWorkerManualBroadcast(
       'User-Agent': 'Dollar-Price-Web/1.0'
     },
     body: JSON.stringify({ updates, target }),
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(timeoutMs),
     redirect: 'error'
   });
   const data = await response.json().catch(() => null);
@@ -206,84 +269,127 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
 
   // Manual Extract
   router.post('/manual-extract', async (req: express.Request, res: express.Response) => {
-    const { text } = req.body || {};
-    if (typeof text !== 'string' || !text.trim()) {
-      return res.status(400).json({ success: false, message: "Text is required" });
-    }
-    if (text.length > 50000) {
-      return res.status(400).json({ success: false, message: "Text exceeds maximum allowed length" });
-    }
-
-    const rawExtracted = extractRatesFromText(text, { preferBuy: true, includeSmartAliases: true });
-    
-    // Filter to keep only specific gold/metals if the term is a metal, while keeping other currencies
-    const extracted = rawExtracted.filter(item => {
-      const isMetal = item.code === "GOLD" || item.code.startsWith("GOLD_") || item.code.startsWith("SILVER_");
-      if (isMetal) {
-        return ALLOWED_GOLD_IDS.includes(item.code);
+    try {
+      const { text, publishToSocial } = req.body || {};
+      const shouldPublishToSocial = publishToSocial === true;
+      if (typeof text !== 'string' || !text.trim()) {
+        return res.status(400).json({ success: false, message: "Text is required" });
       }
-      return true;
-    });
-    
-    if (extracted.length === 0) {
-      return res.json({ success: false, message: "لم يتم العثور على أي أسعار في هذا النص" });
-    }
-    
-    let anyChanged = false;
-    let configChanged = false;
-    const manualUpdates: {id: string, name: string, oldVal: number, newVal: number, flag: string}[] = [];
-    for (const item of extracted) {
-      let term = appConfig.terms.find(t => t.id === item.code);
-      if (!term && NEW_METAL_TERM_DEFAULTS[item.code]) {
-        const addedTerm = { ...NEW_METAL_TERM_DEFAULTS[item.code] };
-        appConfig.terms.push(addedTerm);
-        term = addedTerm;
-        configChanged = true;
+      if (text.length > 50000) {
+        return res.status(400).json({ success: false, message: "Text exceeds maximum allowed length" });
       }
 
-      const currentVal = rates.parallel[item.code];
-      rates.previousParallel[item.code] = currentVal !== item.value ? (currentVal || item.value) : (rates.previousParallel[item.code] || currentVal || item.value);
-      rates.parallel[item.code] = item.value;
-      rates.lastChanged.parallel[item.code] = new Date().toISOString();
-      anyChanged = true;
+      const rawExtracted = extractRatesFromText(text, { preferBuy: true, includeSmartAliases: true });
+      
+      // Filter to keep only specific gold/metals if the term is a metal, while keeping other currencies
+      const extracted = rawExtracted.filter(item => {
+        const isMetal = item.code === "GOLD" || item.code.startsWith("GOLD_") || item.code.startsWith("SILVER_");
+        if (isMetal) {
+          return ALLOWED_GOLD_IDS.includes(item.code);
+        }
+        return true;
+      });
+      
+      if (extracted.length === 0) {
+        return res.json({ success: false, message: "لم يتم العثور على أي أسعار في هذا النص" });
+      }
 
-      if (term) {
+      if (!rates.lastUpdated || !(rates.parallel?.USD >= 5.5)) {
+        await initializeRatesFromDB(true);
+      }
+
+      const snapshot = snapshotParallelState();
+      const nowIso = new Date().toISOString();
+      let anyChanged = false;
+      let configChanged = false;
+      const changeLogs: PriceChangeLog[] = [];
+      const manualUpdates: {id: string, name: string, oldVal: number, newVal: number, flag: string}[] = [];
+
+      for (const item of extracted) {
+        let term = appConfig.terms.find(t => t.id === item.code);
+        if (!term && NEW_METAL_TERM_DEFAULTS[item.code]) {
+          const addedTerm = { ...NEW_METAL_TERM_DEFAULTS[item.code] };
+          appConfig.terms.push(addedTerm);
+          term = addedTerm;
+          configChanged = true;
+        }
+        const meta = ADMIN_CURRENCY_LABELS[item.code];
+        const displayName = term ? term.name : (meta ? meta.name : item.code);
+        const displayFlag = term ? term.flag : (meta ? meta.flag : 'ly');
+
+        const currentVal = rates.parallel[item.code];
+        rates.previousParallel[item.code] = currentVal !== item.value ? (currentVal || item.value) : (rates.previousParallel[item.code] || currentVal || item.value);
+        rates.parallel[item.code] = item.value;
+        rates.lastChanged.parallel[item.code] = nowIso;
+        anyChanged = true;
+
+        updateStats(item.code, item.value);
+        changeLogs.push({
+          id: Math.random().toString(36).substring(2, 9),
+          currencyCode: item.code,
+          currencyName: displayName,
+          oldPrice: currentVal || 0,
+          newPrice: item.value,
+          source: "استخراج المشرف",
+          timestamp: nowIso
+        });
+
         manualUpdates.push({
           id: item.code,
-          name: term.name,
+          name: displayName,
           oldVal: rates.previousParallel[item.code] || currentVal || item.value,
           newVal: item.value,
-          flag: term.flag
+          flag: displayFlag
         });
       }
-    }
-    
-    if (configChanged) {
-      await saveConfigToSupabase(appConfig);
-      const io = getIO();
-      if (io) {
-        io.to('admin').emit('config_update', { config: getAdminSafeConfig() });
-        io.except('admin').emit('config_update', { config: { terms: appConfig.terms } });
+      
+      if (configChanged) {
+        await saveConfigToSupabase(appConfig);
+        const io = getIO();
+        if (io) {
+          io.to('admin').emit('config_update', { config: getAdminSafeConfig() });
+          io.except('admin').emit('config_update', { config: { terms: appConfig.terms } });
+        }
+      }
+
+      if (anyChanged || manualUpdates.length > 0) {
+        await syncCheckRates("استخراج المشرف");
+        rates.lastUpdated = nowIso;
+        const [saveResult] = await Promise.all([
+          saveToSupabase('parallel'),
+          writePriceChangeLogs(changeLogs)
+        ]);
+
+        if (saveResult && saveResult.ok === false) {
+          restoreParallelState(snapshot);
+          if (res.headersSent || res.destroyed) return;
+          return res.status(503).json({
+            success: false,
+            message: `تعذر حفظ الأسعار المستخرجة في قاعدة البيانات: ${saveResult.errors.join(' | ')}`
+          });
+        }
+
+        deps.broadcastRatesUpdate(rates);
+
+        if (shouldPublishToSocial && manualUpdates.length > 0) {
+          notifyWorkerManualBroadcast(manualUpdates, 'all', 2500).catch(e => {
+            console.error("[Manual Extract Broadcast Error]:", e);
+          });
+        }
+      }
+      
+      if (res.headersSent || res.destroyed) return;
+      res.json({ 
+        success: true, 
+        message: `تم استخراج وحفظ ${extracted.length} أسعار بنجاح ✅`,
+        extracted 
+      });
+    } catch (err: any) {
+      console.error("Manual extract failed:", err);
+      if (!res.headersSent && !res.destroyed) {
+        res.status(500).json({ success: false, message: `خطأ أثناء الحفظ: ${err?.message || 'فشل العملية'}` });
       }
     }
-
-    if (anyChanged || manualUpdates.length > 0) {
-      await syncCheckRates("استخراج المشرف");
-      await saveToSupabase();
-      deps.broadcastRatesUpdate(rates);
-
-      if (manualUpdates.length > 0) {
-        notifyWorkerManualBroadcast(manualUpdates, 'all').catch(e => {
-          console.error("[Manual Extract Broadcast Error]:", e);
-        });
-      }
-    }
-    
-    res.json({ 
-      success: true, 
-      message: `تم استخراج ${extracted.length} أسعار بنجاح ✅`,
-      extracted 
-    });
   });
 
   // Essale Fetch
@@ -372,6 +478,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         }
       }
 
+      if (res.headersSent || res.destroyed) return;
       if (Object.keys(extractedRates).length > 0) {
         res.json({
           success: true,
@@ -390,7 +497,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       }
     } catch (err: any) {
       console.error("Extraction failed:", err);
-      if (!res.headersSent) {
+      if (!res.headersSent && !res.destroyed) {
         res.status(500).json({ success: false, message: `خطأ في الاستخراج: ${err.message || 'فشل العملية'}` });
       }
     }
@@ -399,21 +506,40 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
   // Manual Rates update
   router.post('/rates', async (req: express.Request, res: express.Response) => {
     try {
-      const { updates } = req.body || {};
+      const { updates, publishToSocial } = req.body || {};
+      const shouldPublishToSocial = publishToSocial === true;
+
       if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
         return res.status(400).json({ success: false, message: "Invalid updates object" });
       }
 
+      const validEntries: Array<[string, number]> = [];
+      for (const [code, value] of Object.entries(updates)) {
+        if (typeof code !== 'string' || !code.trim()) continue;
+        const numVal = typeof value === 'number' ? value : parseFloat(String(value));
+        if (!Number.isFinite(numVal) || numVal <= 0) continue;
+        validEntries.push([code.trim(), numVal]);
+      }
+
+      if (validEntries.length === 0) {
+        return res.status(400).json({ success: false, message: "لم يتم تحديد أي أسعار صالحة أكبر من صفر للحفظ" });
+      }
+
+      // Ensure memory snapshot includes current DB rates (e.g. reference USD) before merging partial updates.
+      if (!rates.lastUpdated || !(rates.parallel?.USD >= 5.5)) {
+        await initializeRatesFromDB(true);
+      }
+
+      const snapshot = snapshotParallelState();
+      const nowIso = new Date().toISOString();
       let anyChanged = false;
       let configChanged = false;
       let checkPriceUpdate: number | null = null;
       let checkOldPrice: number | null = null;
+      const changeLogs: PriceChangeLog[] = [];
       const changedCurrencies: {id: string, name: string, oldVal: number, newVal: number, flag: string}[] = [];
 
-      for (const [code, value] of Object.entries(updates)) {
-        const numVal = typeof value === 'number' ? value : parseFloat(String(value));
-        if (!Number.isFinite(numVal) || numVal <= 0) continue;
-
+      for (const [code, numVal] of validEntries) {
         // التقاط أي تحديث يخص ثلاثي الصكوك
         if (code === 'USD_CHECKS' || code === 'USD_JBANK' || code === 'USD_NCB') {
           checkPriceUpdate = numVal;
@@ -427,44 +553,38 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
           configChanged = true;
         }
 
+        const meta = ADMIN_CURRENCY_LABELS[code];
+        const displayName = term ? term.name : (meta ? meta.name : code);
+        const displayFlag = term ? term.flag : (meta ? meta.flag : 'ly');
         const currentVal = rates.parallel[code];
-        const hasChanged = true; // معاملة المدخلات اليدوية كتعديلات معتمدة ومطلوبة للنشر فوراً
-        
-        if (hasChanged) {
-          rates.previousParallel[code] = currentVal !== numVal ? (currentVal || numVal) : (rates.previousParallel[code] || currentVal || numVal);
-          rates.parallel[code] = numVal;
-          rates.lastChanged.parallel[code] = new Date().toISOString();
-          anyChanged = true;
-          
-          updateStats(code, numVal);
 
-          const changeLog = {
-            id: Math.random().toString(36).substring(2, 9),
-            currencyCode: code,
-            currencyName: term ? term.name : code,
-            oldPrice: currentVal || 0,
-            newPrice: numVal,
-            source: "تعديل يدوي من المشرف",
-            timestamp: new Date().toISOString()
-          };
-          await logPriceChange(changeLog);
-        }
+        rates.previousParallel[code] = currentVal !== numVal ? (currentVal || numVal) : (rates.previousParallel[code] || currentVal || numVal);
+        rates.parallel[code] = numVal;
+        rates.lastChanged.parallel[code] = nowIso;
+        anyChanged = true;
+
+        updateStats(code, numVal);
+
+        changeLogs.push({
+          id: Math.random().toString(36).substring(2, 9),
+          currencyCode: code,
+          currencyName: displayName,
+          oldPrice: currentVal || 0,
+          newPrice: numVal,
+          source: "تعديل يدوي من المشرف",
+          timestamp: nowIso
+        });
 
         // استبعاد صكوك الجمهورية والتجاري من قائمة النشر، والاحتفاظ بـ USD_CHECKS فقط
         if (code === 'USD_CHECKS' || code === 'USD_JBANK' || code === 'USD_NCB') {
           if (checkOldPrice === null) checkOldPrice = currentVal || numVal;
-        } else if (term) {
-          // في التحديث اليدوي / مستخرج النصوص: نضيف العملة أو المعدن لقائمة النشر
-          const oldVal = hasChanged 
-            ? (currentVal || numVal) 
-            : (rates.previousParallel[code] || currentVal || numVal);
-
+        } else {
           changedCurrencies.push({
             id: code,
-            name: term.name,
-            oldVal: oldVal,
+            name: displayName,
+            oldVal: currentVal || numVal,
             newVal: numVal,
-            flag: term.flag
+            flag: displayFlag
           });
         }
       }
@@ -492,28 +612,58 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         }
       }
 
-      if (anyChanged || changedCurrencies.length > 0) {
-        rates.lastUpdated = new Date().toISOString();
-        await saveToSupabase('parallel');
-        deps.broadcastRatesUpdate(rates);
+      rates.lastUpdated = nowIso;
+      const [saveResult] = await Promise.all([
+        saveToSupabase('parallel'),
+        writePriceChangeLogs(changeLogs)
+      ]);
 
-        if (changedCurrencies.length > 0) {
-          console.log(`[Admin Update] Requesting Worker publication of ${changedCurrencies.length} manual updates...`);
-          notifyWorkerManualBroadcast(changedCurrencies, 'all').catch(err => {
-            console.error("[Admin Update] Social broadcast error:", err);
-          });
+      if (saveResult && saveResult.ok === false) {
+        restoreParallelState(snapshot);
+        if (res.headersSent || res.destroyed) return;
+        return res.status(503).json({
+          success: false,
+          message: `تعذر حفظ جميع الأسعار في قاعدة البيانات: ${saveResult.errors.join(' | ')}`
+        });
+      }
+
+      // Push live prices to visitors immediately via Socket.IO once persisted.
+      deps.broadcastRatesUpdate(rates);
+
+      let socialPublished = false;
+      let socialWarning: string | undefined;
+
+      if (shouldPublishToSocial && changedCurrencies.length > 0) {
+        try {
+          console.log(`[Admin Update] Optional social publish requested for ${changedCurrencies.length} updates...`);
+          await notifyWorkerManualBroadcast(changedCurrencies, 'all', 2500);
+          socialPublished = true;
+        } catch (err: any) {
+          console.error("[Admin Update] Optional social broadcast error:", err);
+          socialWarning = err?.message || 'تعذر تأكيد النشر عبر Worker';
         }
       }
 
-      res.json({ 
-        success: true, 
-        message: anyChanged || changedCurrencies.length > 0
-          ? `تم تحديث الأسعار وحفظها (${changedCurrencies.length} صنف/عملة). النشر عبر Worker يُتابَع في سجل النشر.`
-          : "لم يتم تحديد أي أسعار صالحة للحفظ" 
+      if (res.headersSent || res.destroyed) return;
+
+      const savedCount = validEntries.length;
+      const message = shouldPublishToSocial
+        ? socialPublished
+          ? `تم حفظ ${savedCount} سعر وتحديث شاشات الزوار وإرسال طلب النشر لمنصات التواصل بنجاح.`
+          : `تم حفظ ${savedCount} سعر وتحديث شاشات الزوار، لكن تعذر تأكيد النشر على منصات التواصل.`
+        : `تم حفظ ${savedCount} سعر في قاعدة البيانات وتحديث شاشات الزوار مباشرة (دون نشر على منصات التواصل).`;
+
+      res.json({
+        success: true,
+        savedCount,
+        socialRequested: shouldPublishToSocial,
+        socialPublished,
+        ...(socialWarning ? { socialWarning } : {}),
+        message
       });
     } catch (err: any) {
       console.error("Rates update failed:", err);
-      if (!res.headersSent) {
+      if (!res.headersSent && !res.destroyed) {
         res.status(500).json({ success: false, message: `خطأ أثناء الحفظ: ${err.message || 'فشل العملية'}` });
       }
     }

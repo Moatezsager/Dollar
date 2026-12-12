@@ -751,7 +751,7 @@ export default function Admin() {
           {activeTab === 'tracking' && <AdminTracking token={token} liveLogs={liveUserLogs} />}
                     {activeTab === 'report' && <AdminReport token={token} />}
           {activeTab === 'logs' && <AdminLogs token={token} setError={setError} setSuccess={setSuccess} />}
-          {activeTab === 'ai' && <AdminAI token={token} config={config} setError={setError} setSuccess={setSuccess} triggerRefresh={triggerRefresh} decodeData={decodeData} />}
+          {activeTab === 'ai' && <AdminAI token={token} config={config} setError={setError} setSuccess={setSuccess} onSaved={() => { fetchStats().catch(() => {}); fetchRecentChanges().catch(() => {}); }} decodeData={decodeData} />}
 
           {activeTab === 'telegram' && <AdminTelegram token={token} config={config} setConfig={setConfig} setError={setError} setSuccess={setSuccess} onSaved={saved => { setConfig(saved); setSavedConfig(JSON.stringify(saved)); }} />}
 

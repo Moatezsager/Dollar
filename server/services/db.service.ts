@@ -94,13 +94,17 @@ export function loadLatestRatesFromSupabase(): Promise<void> {
   return latestLoad;
 }
 
-export async function logPriceChange(change: PriceChangeLog) {
-  recentChangesLog.unshift(change);
-  if (recentChangesLog.length > 200) recentChangesLog.pop();
+export async function logPriceChangesBatch(changes: PriceChangeLog[]): Promise<void> {
+  if (!Array.isArray(changes) || changes.length === 0) return;
+
+  for (const change of changes) {
+    recentChangesLog.unshift(change);
+    if (recentChangesLog.length > 200) recentChangesLog.pop();
+  }
 
   if (supabase && supabaseAnonKey && !supabaseAnonKey.includes('dummy')) {
     try {
-      await supabase.from('price_changes_log').insert([{
+      const rows = changes.map(change => ({
         id: change.id,
         currency_code: change.currencyCode,
         currency_name: change.currencyName,
@@ -108,11 +112,19 @@ export async function logPriceChange(change: PriceChangeLog) {
         new_price: change.newPrice,
         source: change.source,
         created_at: change.timestamp
-      }]);
+      }));
+      const { error } = await supabase.from('price_changes_log').insert(rows);
+      if (error) {
+        console.error("Failed to batch insert price change logs to Supabase:", error.message);
+      }
     } catch (e) {
-      console.error("Failed to insert price change log to Supabase", e);
+      console.error("Failed to batch insert price change logs to Supabase", e);
     }
   }
+}
+
+export async function logPriceChange(change: PriceChangeLog) {
+  await logPriceChangesBatch([change]);
 }
 
 
@@ -294,36 +306,62 @@ async function readRatesFromDB(force: boolean) {
   }
 }
 
-export async function saveToSupabase(type: 'parallel' | 'official' | 'both' = 'both') {
+export interface SaveToSupabaseResult {
+  ok: boolean;
+  skipped?: boolean;
+  savedTables: string[];
+  errors: string[];
+}
+
+export async function saveToSupabase(type: 'parallel' | 'official' | 'both' = 'both'): Promise<SaveToSupabaseResult> {
   if (!supabase || !supabaseAnonKey || supabaseAnonKey.includes('dummy')) {
     console.warn("[DB] Supabase not initialized or using dummy key. Skipping save.");
-    return; 
+    return { ok: true, skipped: true, savedTables: [], errors: [] };
   }
   
   try {
-    const results = [];
+    const operations: Array<{ table: string; critical: boolean; promise: PromiseLike<any> }> = [];
+    const savedTables: string[] = [];
+    const errors: string[] = [];
     const now = new Date().toISOString();
     
     if (type === 'parallel' || type === 'both') {
       if (rates.parallel.USD >= 5.5) {
         console.log(`[DB] Saving parallel rates to Supabase (USD: ${rates.parallel.USD})...`);
-        results.push(supabase.from('parallel_rates').insert([{
-          usd: rates.parallel.USD,
-          rates: rates.parallel,
-          last_changed: rates.lastChanged.parallel,
-          recorded_at: rates.lastUpdated || now
-        }]));
+        operations.push({
+          table: 'parallel_rates',
+          critical: true,
+          promise: supabase.from('parallel_rates').insert([{
+            usd: rates.parallel.USD,
+            rates: rates.parallel,
+            last_changed: rates.lastChanged.parallel,
+            recorded_at: rates.lastUpdated || now
+          }])
+        });
+      } else {
+        const hasNonMetalParallel = Object.keys(rates.parallel).some(
+          code => !METAL_IDS.includes(code) && Number(rates.parallel[code]) > 0
+        );
+        if (hasNonMetalParallel) {
+          const msg = 'parallel_rates: missing valid reference USD rate (>= 5.5)';
+          console.error(`[DB] Cannot save parallel_rates: USD=${rates.parallel.USD}`);
+          errors.push(msg);
+        }
       }
     }
     
     if (type === 'official' || type === 'both') {
       if (rates.official.USD > 0) {
         console.log(`[DB] Saving official rates to Supabase (USD: ${rates.official.USD})...`);
-        results.push(supabase.from('official_rates').insert([{
-          usd: rates.official.USD,
-          rates: rates.official,
-          recorded_at: now
-        }]));
+        operations.push({
+          table: 'official_rates',
+          critical: true,
+          promise: supabase.from('official_rates').insert([{
+            usd: rates.official.USD,
+            rates: rates.official,
+            recorded_at: now
+          }])
+        });
       }
     }
 
@@ -335,17 +373,21 @@ export async function saveToSupabase(type: 'parallel' | 'official' | 'both' = 'b
       METAL_IDS.forEach(id => {
         if (rates.parallel[id]) {
           metalRates[id] = rates.parallel[id];
-          metalChanges[id] = rates.lastChanged.parallel[id];
+          metalChanges[id] = rates.lastChanged.parallel[id] || rates.lastUpdated || now;
           hasMetals = true;
         }
       });
 
       if (hasMetals) {
-        results.push(supabase.from('metal_rates').insert([{
-          rates: metalRates,
-          last_changed: metalChanges,
-          recorded_at: rates.lastUpdated || now
-        }]));
+        operations.push({
+          table: 'metal_rates',
+          critical: true,
+          promise: supabase.from('metal_rates').insert([{
+            rates: metalRates,
+            last_changed: metalChanges,
+            recorded_at: rates.lastUpdated || now
+          }])
+        });
       }
     }
 
@@ -358,25 +400,36 @@ export async function saveToSupabase(type: 'parallel' | 'official' | 'both' = 'b
         last_changed: rates.lastChanged,
         recorded_at: rates.lastUpdated || now
       };
-      results.push(supabase.from('exchange_rates').insert([legacyRecord]));
+      operations.push({
+        table: 'exchange_rates',
+        critical: false,
+        promise: supabase.from('exchange_rates').insert([legacyRecord])
+      });
     }
 
-    const settled = await Promise.allSettled(results);
-    if ((type === 'parallel' || type === 'both') && rates.parallel.USD >= 5.5 &&
-        settled[0]?.status === 'fulfilled' && !(settled[0].value as any)?.error) {
-      const savedAt = Date.parse(rates.lastUpdated || now);
-      if (Number.isFinite(savedAt)) loadedAt.parallel = savedAt;
-    }
-    
+    const settled = await Promise.allSettled(operations.map(op => op.promise));
     settled.forEach((res, i) => {
+      const op = operations[i];
       if (res.status === 'rejected') {
-        console.error(`[DB] Save error for source ${i}:`, res.reason);
+        const msg = res.reason?.message || String(res.reason || 'Unknown rejection');
+        console.error(`[DB] Save error for ${op.table}:`, res.reason);
+        if (op.critical) errors.push(`${op.table}: ${msg}`);
       } else {
         const val = res.value as any;
         if (val && val.error) {
-          console.error(`[DB] Supabase error in source ${i}:`, val.error.message);
+          const code = val.error.code;
+          if (!op.critical && (code === '42P01' || code === 'PGRST205')) {
+            return;
+          }
+          console.error(`[DB] Supabase error in ${op.table}:`, val.error.message);
+          if (op.critical) errors.push(`${op.table}: ${val.error.message}`);
         } else {
-          console.log(`[DB] Successfully saved source ${i} to Supabase.`);
+          savedTables.push(op.table);
+          if (op.table === 'parallel_rates') {
+            const savedAt = Date.parse(rates.lastUpdated || now);
+            if (Number.isFinite(savedAt)) loadedAt.parallel = savedAt;
+          }
+          console.log(`[DB] Successfully saved ${op.table} to Supabase.`);
         }
       }
     });
@@ -385,10 +438,21 @@ export async function saveToSupabase(type: 'parallel' | 'official' | 'both' = 'b
     clearDbCache();
     
     const typeLabel = type === 'parallel' ? 'سوق موازي' : type === 'official' ? 'رسمي' : 'متكامل';
-    console.log(`[DB] Successfully saved ${typeLabel} rates to database`);
-  } catch (err) {
+    if (errors.length > 0) {
+      await logErrorArabic(
+        `فشل حفظ البيانات في قاعدة البيانات (${typeLabel}): ${errors.join(' | ')}`,
+        "حفظ البيانات",
+        errors.join('\n')
+      );
+      return { ok: false, savedTables, errors };
+    }
+
+    console.log(`[DB] Successfully saved ${typeLabel} rates to database (${savedTables.join(', ')})`);
+    return { ok: true, savedTables, errors: [] };
+  } catch (err: any) {
     console.error("Supabase unified save error:", err);
     await logErrorArabic(`فشل حفظ البيانات في قاعدة البيانات: ${type === 'parallel' ? 'موازي' : 'رسمي'}`, "حفظ البيانات", String(err));
+    return { ok: false, savedTables: [], errors: [err?.message || String(err)] };
   }
 }
 
@@ -607,6 +671,7 @@ export async function syncCheckRates(source: string = "تزامن تلقائي",
   if (targetPrice > 0) {
     let anyChanged = false;
     const nowIso = latestCheckTime > 0 ? new Date(latestCheckTime).toISOString() : new Date().toISOString();
+    const syncedChanges: PriceChangeLog[] = [];
 
     for (const id of CHECK_TRIO) {
       if (rates.parallel[id] !== targetPrice) {
@@ -619,7 +684,7 @@ export async function syncCheckRates(source: string = "تزامن تلقائي",
         
         const term = appConfig.terms.find(t => t.id === id);
         const termName = term ? term.name : (id === 'USD_CHECKS' ? 'دولار أمريكي (صكوك)' : id);
-        const changeLog = {
+        syncedChanges.push({
           id: Math.random().toString(36).substring(2, 9),
           currencyCode: id,
           currencyName: termName,
@@ -627,13 +692,15 @@ export async function syncCheckRates(source: string = "تزامن تلقائي",
           newPrice: targetPrice,
           source: `${source} (مزامنة الصكوك)`,
           timestamp: new Date().toISOString()
-        };
-        await logPriceChange(changeLog);
+        });
         try {
           updateStats(id, targetPrice);
         } catch (e) {}
         console.log(`[Sync] Synced ${id} to ${targetPrice} from check trio. Source: ${source}`);
       }
+    }
+    if (syncedChanges.length > 0) {
+      await logPriceChangesBatch(syncedChanges);
     }
     return anyChanged;
   }

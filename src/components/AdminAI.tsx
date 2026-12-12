@@ -88,11 +88,12 @@ interface AdminAIProps {
   config: any;
   setError: (msg: string) => void;
   setSuccess: (msg: string) => void;
-  triggerRefresh: () => void;
+  onSaved?: () => void;
+  triggerRefresh?: () => void;
   decodeData: (data: string) => any;
 }
 
-export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, decodeData }: AdminAIProps) {
+export function AdminAI({ token, config, setError, setSuccess, onSaved, decodeData }: AdminAIProps) {
   const [aiText, setAiText] = useState("");
   const [extractedRates, setExtractedRates] = useState<Record<string, number> | null>(null);
   const [extractedDates, setExtractedDates] = useState<Record<string, string> | null>(null);
@@ -103,6 +104,7 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
   const [currentRates, setCurrentRates] = useState<Record<string, number>>({});
   const [aiLoading, setAiLoading] = useState(false);
   const [filterTodayOnly, setFilterTodayOnly] = useState(true);
+  const [publishToSocial, setPublishToSocial] = useState(false);
   const [activeCategory, setActiveCategory] = useState<'text' | 'currencies' | 'gold'>('text');
   const tableRef = useRef<HTMLElement | null>(null);
 
@@ -289,14 +291,22 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
         }
       });
 
+      const loadedEntriesCount = Object.keys(newRates).length;
+      Object.entries(newRates).forEach(([code, val]) => {
+        if (!Number.isFinite(val) || val <= 0) {
+          (newRates as any)[`_skip_${code}`] = true;
+        }
+      });
+
       setExtractedRates(newRates);
       setExtractedDates(null);
       setExtractedDetails({});
       setUnmatchedLines([]);
       setDuplicateCount(0);
       setDraftInputs({});
+      setPublishToSocial(false);
       setActiveCategory('currencies');
-      setSuccess(`تم استخراج وعرض جميع أسعار العملات (${Object.keys(newRates).length} عملة) من قاعدة البيانات لتعديلها`);
+      setSuccess(`تم عرض جميع أسعار العملات (${loadedEntriesCount} عملة) من قاعدة البيانات لتعديلها`);
       scrollToTable();
     } catch (err) {
       setError("فشل تحميل أسعار العملات الموازية");
@@ -315,7 +325,13 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
 
       GOLD_METAL_IDS.forEach(id => {
         const val = liveRates[id] ?? currentRates[id] ?? 0;
-        newRates[id] = typeof val === 'number' ? val : parseFloat(val) || 0;
+        const parsed = typeof val === 'number' ? val : parseFloat(val) || 0;
+        newRates[id] = parsed;
+      });
+      Object.entries(newRates).forEach(([code, val]) => {
+        if (!Number.isFinite(val) || val <= 0) {
+          (newRates as any)[`_skip_${code}`] = true;
+        }
       });
 
       setExtractedRates(newRates);
@@ -324,8 +340,9 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
       setUnmatchedLines([]);
       setDuplicateCount(0);
       setDraftInputs({});
+      setPublishToSocial(false);
       setActiveCategory('gold');
-      setSuccess(`تم استخراج وعرض جميع أصناف الذهب والمعادن (${Object.keys(newRates).length} أصناف) من قاعدة البيانات`);
+      setSuccess(`تم عرض جميع أصناف الذهب والمعادن (${GOLD_METAL_IDS.length} أصناف) من قاعدة البيانات`);
       scrollToTable();
     } catch (err) {
       setError("فشل تحميل أصناف الذهب والمعادن");
@@ -354,15 +371,22 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
     const updatesToSend: Record<string, number> = {};
     for (const [k, v] of Object.entries(extractedRates)) {
       if (k.startsWith('_') || (extractedRates as any)[`_skip_${k}`]) continue;
+      const term = config?.terms?.find((t: any) => t.id === k);
+      const displayName = term?.name || CURRENCY_METADATA[k]?.name || k;
       if (draftInputs[k] !== undefined) {
         const draftNum = parseFloat(draftInputs[k]);
         if (!draftInputs[k].trim() || !Number.isFinite(draftNum) || draftNum <= 0) {
-          setError("يرجى إدخال سعر صحيح أكبر من صفر لجميع الأصناف المحددة");
+          setError(`يرجى إدخال سعر صحيح أكبر من صفر للصنف: ${displayName}`);
           return;
         }
         updatesToSend[k] = draftNum;
       } else {
-        updatesToSend[k] = v as number;
+        const numVal = typeof v === 'number' ? v : parseFloat(String(v));
+        if (!Number.isFinite(numVal) || numVal <= 0) {
+          setError(`يرجى إدخال سعر صحيح أكبر من صفر للصنف: ${displayName}`);
+          return;
+        }
+        updatesToSend[k] = numVal;
       }
     }
 
@@ -381,38 +405,62 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ updates: updatesToSend, isManual: true })
+        body: JSON.stringify({
+          updates: updatesToSend,
+          isManual: true,
+          publishToSocial
+        })
       });
-      const data = await res.json();
-      if (data.success) {
-        setSuccess(data.message || `تم تحديث وحفظ ${Object.keys(updatesToSend).length} من الأسعار ونشرها فوراً بدون شروط بنجاح`);
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setSuccess(
+          data.message ||
+          `تم حفظ ${Object.keys(updatesToSend).length} سعر في قاعدة البيانات وتحديث شاشات الزوار مباشرة`
+        );
         setExtractedRates(null);
         setExtractedDates(null);
         setExtractedDetails({});
         setUnmatchedLines([]);
         setDuplicateCount(0);
         setDraftInputs({});
+        setPublishToSocial(false);
         setAiText("");
         await fetchCurrentRates();
-        triggerRefresh();
+        onSaved?.();
       } else {
-        setError(data.message || "فشل تحديث الأسعار");
+        setError(
+          data?.message ||
+          (res.status === 408
+            ? "انتهت مهلة الحفظ، يرجى إعادة المحاولة"
+            : "تعذر حفظ الأسعار في قاعدة البيانات")
+        );
       }
     } catch (err) {
-      setError("خطأ في الاتصال بالسيرفر");
+      setError("خطأ في الاتصال بالسيرفر أثناء الحفظ");
     }
     setAiLoading(false);
   };
 
   const handlePriceInputChange = (key: string, raw: string) => {
-    setDraftInputs(prev => ({ ...prev, [key]: raw }));
+    const checkTrio = ['USD_CHECKS', 'USD_JBANK', 'USD_NCB'];
+    setDraftInputs(prev => {
+      const next = { ...prev, [key]: raw };
+      if (checkTrio.includes(key)) {
+        for (const sibling of checkTrio) {
+          if (sibling !== key && extractedRates && extractedRates[sibling] !== undefined) {
+            next[sibling] = raw;
+          }
+        }
+      }
+      return next;
+    });
     const parsed = parseFloat(raw);
     if (!Number.isNaN(parsed) && Number.isFinite(parsed) && parsed >= 0) {
       const updated = { ...extractedRates, [key]: parsed };
-      if (['USD_CHECKS', 'USD_JBANK', 'USD_NCB'].includes(key)) {
-        if (updated['USD_CHECKS'] !== undefined) updated['USD_CHECKS'] = parsed;
-        if (updated['USD_JBANK'] !== undefined) updated['USD_JBANK'] = parsed;
-        if (updated['USD_NCB'] !== undefined) updated['USD_NCB'] = parsed;
+      if (checkTrio.includes(key)) {
+        for (const sibling of checkTrio) {
+          if (updated[sibling] !== undefined) updated[sibling] = parsed;
+        }
       }
       setExtractedRates(updated as Record<string, number>);
     }
@@ -546,7 +594,7 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
             <button
               type="button"
               aria-label="مسح النص"
-              onClick={() => { setAiText(''); setExtractedRates(null); setExtractedDetails({}); setUnmatchedLines([]); setDuplicateCount(0); setDraftInputs({}); }}
+              onClick={() => { setAiText(''); setExtractedRates(null); setExtractedDetails({}); setUnmatchedLines([]); setDuplicateCount(0); setDraftInputs({}); setPublishToSocial(false); }}
               className="absolute top-3 left-3 w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 transition-all flex items-center justify-center text-slate-400 hover:text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -671,7 +719,7 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setExtractedRates(null); setExtractedDates(null); setExtractedDetails({}); setDraftInputs({}); }}
+                  onClick={() => { setExtractedRates(null); setExtractedDates(null); setExtractedDetails({}); setDraftInputs({}); setPublishToSocial(false); }}
                   className="min-h-[40px] text-xs text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 px-3.5 py-2 rounded-xl border border-rose-500/20 transition-all font-bold whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   إغلاق الجدول
@@ -808,6 +856,7 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
                           <td className="p-4 text-center">
                             <input
                               type="checkbox"
+                              aria-label={`تحديد ${displayName}`}
                               className="w-4 h-4 rounded accent-emerald-500 cursor-pointer"
                               checked={!isSkipped}
                               onChange={(e) => handleToggleItem(key, e.target.checked)}
@@ -887,20 +936,29 @@ export function AdminAI({ token, config, setError, setSuccess, triggerRefresh, d
               </table>
             </div>
 
-            <div className="p-6 border-t border-slate-800/60 bg-black/30 flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="flex flex-col gap-1 text-sm text-slate-300">
+            <div className="p-5 sm:p-6 border-t border-slate-800/60 bg-black/30 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex flex-col gap-3 text-sm text-slate-300">
                 <div>
-                  سيتم تحديث وحفظ <span className="text-emerald-400 font-black tabular-nums">{selectedCount}</span> أسعار محددة في قاعدة البيانات
+                  سيتم حفظ <span className="text-emerald-400 font-black tabular-nums">{selectedCount}</span> أسعار محددة في قاعدة البيانات وتحديث شاشات الزوار مباشرة
+                  {!publishToSocial && <span className="text-slate-400"> (دون نشر على منصات التواصل)</span>}
                 </div>
-                <div className="text-xs text-amber-400/90 flex items-center gap-1.5 font-medium">
-                  <span>نشر تلقائي فوري ومباشر لجميع الأسعار المحددة بدون أي قيود أو فترات انتظار</span>
-                </div>
+                <label className="inline-flex items-center gap-2.5 cursor-pointer select-none rounded-xl border border-slate-700/60 bg-black/40 px-3.5 py-2.5 text-xs text-slate-300 hover:border-slate-600 hover:text-white transition-colors w-fit">
+                  <input
+                    type="checkbox"
+                    checked={publishToSocial}
+                    onChange={(e) => setPublishToSocial(e.target.checked)}
+                    disabled={aiLoading}
+                    className="w-4 h-4 rounded accent-emerald-500 cursor-pointer shrink-0"
+                  />
+                  <span>نشر التحديثات المحددة على منصات التواصل (تيليجرام وفيسبوك)</span>
+                </label>
               </div>
-              <div className="flex gap-3 w-full sm:w-auto">
+              <div className="flex gap-3 w-full lg:w-auto">
                 <button
+                  type="button"
                   onClick={handleAISave}
                   disabled={aiLoading || selectedCount === 0}
-                  className="flex-1 sm:flex-none px-8 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 disabled:opacity-40 disabled:shadow-none cursor-pointer"
+                  className="flex-1 lg:flex-none px-8 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 disabled:opacity-40 disabled:shadow-none cursor-pointer"
                 >
                   {aiLoading ? (
                     <RefreshCw className="w-5 h-5 animate-spin" />

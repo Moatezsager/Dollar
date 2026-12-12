@@ -57,6 +57,106 @@ const loadedAt = { parallel: 0, official: 0 };
 export function getParallelUpdatedAt() {
   return loadedAt.parallel > 0 ? new Date(loadedAt.parallel).toISOString() : null;
 }
+
+const MANUAL_OVERRIDE_PROTECTION_MS = 30 * 60 * 1000;
+interface ManualPriceOverride {
+  price: number;
+  oldPrice: number;
+  savedAt: number;
+  iso: string;
+}
+let manualOverridesLoaded = false;
+const manualPriceOverrides: Record<string, ManualPriceOverride> = {};
+
+function loadManualOverridesIfNeeded() {
+  if (manualOverridesLoaded) return;
+  manualOverridesLoaded = true;
+  if (typeof (db as any)?.prepare !== 'function') return;
+  try {
+    const row = (db as any).prepare("SELECT value FROM server_config WHERE key = 'manual_price_overrides'").get() as { value?: string } | undefined;
+    if (!row?.value) return;
+    const parsed = JSON.parse(row.value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+    const now = Date.now();
+    for (const [code, entry] of Object.entries(parsed)) {
+      const e = entry as Partial<ManualPriceOverride>;
+      if (typeof e?.price === 'number' && Number.isFinite(e.price) && e.price > 0 &&
+          typeof e?.savedAt === 'number' && Number.isFinite(e.savedAt) &&
+          now - e.savedAt <= MANUAL_OVERRIDE_PROTECTION_MS) {
+        manualPriceOverrides[code] = {
+          price: e.price,
+          oldPrice: typeof e.oldPrice === 'number' && Number.isFinite(e.oldPrice) ? e.oldPrice : 0,
+          savedAt: e.savedAt,
+          iso: typeof e.iso === 'string' && e.iso ? e.iso : new Date(e.savedAt).toISOString()
+        };
+      }
+    }
+  } catch {
+    // Ignore SQLite read errors in isolated/read-only fixtures
+  }
+}
+
+function persistManualOverrides() {
+  if (typeof (db as any)?.prepare !== 'function') return;
+  try {
+    (db as any).prepare("INSERT OR REPLACE INTO server_config (key, value) VALUES ('manual_price_overrides', ?)").run(
+      JSON.stringify(manualPriceOverrides)
+    );
+  } catch {
+    // Ignore SQLite write errors
+  }
+}
+
+export function recordManualPriceOverrides(
+  entries: Array<{ code: string; newPrice: number; oldPrice?: number; timestamp?: string }>
+) {
+  loadManualOverridesIfNeeded();
+  const now = Date.now();
+  for (const [code, existing] of Object.entries(manualPriceOverrides)) {
+    if (now - existing.savedAt > MANUAL_OVERRIDE_PROTECTION_MS) {
+      delete manualPriceOverrides[code];
+    }
+  }
+  for (const entry of entries) {
+    if (!entry?.code || !Number.isFinite(entry.newPrice) || entry.newPrice <= 0) continue;
+    const ts = entry.timestamp ? Date.parse(entry.timestamp) : now;
+    const savedAt = Number.isFinite(ts) ? ts : now;
+    manualPriceOverrides[entry.code] = {
+      price: entry.newPrice,
+      oldPrice: typeof entry.oldPrice === 'number' && Number.isFinite(entry.oldPrice) && entry.oldPrice > 0 ? entry.oldPrice : 0,
+      savedAt,
+      iso: entry.timestamp && Number.isFinite(ts) ? entry.timestamp : new Date(savedAt).toISOString()
+    };
+  }
+  persistManualOverrides();
+}
+
+function getActiveManualOverride(code: string): ManualPriceOverride | null {
+  loadManualOverridesIfNeeded();
+  const override = manualPriceOverrides[code];
+  if (!override) return null;
+  if (Date.now() - override.savedAt > MANUAL_OVERRIDE_PROTECTION_MS) {
+    delete manualPriceOverrides[code];
+    return null;
+  }
+  return override;
+}
+
+function isBlockedByManualOverride(code: string, candidateValue: number, candidateIso?: string): boolean {
+  const override = getActiveManualOverride(code);
+  if (!override) return false;
+  if (Math.abs(candidateValue - override.price) < 0.0001) return false;
+  const candTs = Date.parse(candidateIso || '');
+  if (!Number.isFinite(candTs) || candTs <= override.savedAt) {
+    return true;
+  }
+  // Protect against Worker re-emitting the exact pre-edit old value before syncing
+  if (override.oldPrice > 0 && Math.abs(candidateValue - override.oldPrice) < 0.001) {
+    return true;
+  }
+  return false;
+}
+
 export function loadLatestRatesFromSupabase(): Promise<void> {
   if (latestLoad) return latestLoad;
   latestLoad = (async () => {
@@ -78,6 +178,10 @@ export function loadLatestRatesFromSupabase(): Promise<void> {
         if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || code.toUpperCase() === 'OFFICIAL_USD') continue;
         const sourceTime = market === 'parallel' ? row.last_changed?.[code] : null;
         if (Date.parse(sourceTime || row.recorded_at) < Date.parse(rates.lastChanged[market][code] || '')) continue;
+        if (market === 'parallel' && isBlockedByManualOverride(code, value, sourceTime || row.recorded_at)) {
+          console.warn(`[Sync] Protected manual rate ${code}=${current[code]} against stale revert to ${value}`);
+          continue;
+        }
         const changed = isSignificantChange(current[code], value, market === 'official' ? OFFICIAL_CHANGE_THRESHOLD : undefined);
         if (changed) previous[code] = current[code] || value;
         current[code] = value;
@@ -221,24 +325,88 @@ async function readRatesFromDB(force: boolean) {
     } else {
       if (parallelData && parallelData.length > 0) {
         const latest = parallelData[0];
-        if (Number.isFinite(Date.parse(latest.recorded_at))) loadedAt.parallel = Date.parse(latest.recorded_at);
-        if (latest.rates) rates.parallel = { ...rates.parallel, ...latest.rates };
-        if (latest.usd) rates.parallel.USD = latest.usd;
-        if (latest.last_changed && typeof latest.last_changed === 'object') {
-          rates.lastChanged.parallel = { ...rates.lastChanged.parallel, ...latest.last_changed };
+        const latestRecordedTs = Date.parse(latest.recorded_at || '');
+        if (Number.isFinite(latestRecordedTs) && latestRecordedTs >= loadedAt.parallel) {
+          loadedAt.parallel = latestRecordedTs;
         }
+
+        // Reconcile per-currency/metal rates by newest actual last_changed timestamp so
+        // a newer full-map Worker row carrying stale prices cannot overwrite newer edits.
+        const bestByCode = new Map<string, { value: number; ts: number; sourceIso: string; fromMemory?: boolean }>();
+
+        for (const [code, memVal] of Object.entries(rates.parallel)) {
+          if (typeof memVal !== 'number' || !Number.isFinite(memVal) || memVal <= 0 || code.toUpperCase() === 'OFFICIAL_USD') continue;
+          const memIso = rates.lastChanged.parallel[code] || rates.lastUpdated || '';
+          const memTs = Date.parse(memIso);
+          if (Number.isFinite(memTs)) {
+            bestByCode.set(code, { value: memVal, ts: memTs, sourceIso: memIso, fromMemory: true });
+          }
+        }
+
+        for (let i = 0; i < parallelData.length; i++) {
+          const row = parallelData[i];
+          const rowMap: Record<string, unknown> = { ...(row.rates || {}) };
+          if (typeof row.usd === 'number' && Number.isFinite(row.usd) && row.usd > 0) {
+            rowMap.USD = row.usd;
+          }
+          for (const [code, rawVal] of Object.entries(rowMap)) {
+            if (typeof rawVal !== 'number' || !Number.isFinite(rawVal) || rawVal <= 0 || code.toUpperCase() === 'OFFICIAL_USD') continue;
+            const explicitChange = row.last_changed && typeof row.last_changed === 'object' ? row.last_changed[code] : undefined;
+            const explicitTs = Date.parse(explicitChange || '');
+            const rowRecordedTs = Date.parse(row.recorded_at || '');
+            const sourceIso = Number.isFinite(explicitTs) ? String(explicitChange) : (row.recorded_at || '');
+            const candTs = Number.isFinite(explicitTs) ? explicitTs : (Number.isFinite(rowRecordedTs) ? rowRecordedTs : 0);
+
+            if (isBlockedByManualOverride(code, rawVal, sourceIso)) {
+              continue;
+            }
+
+            const existing = bestByCode.get(code);
+            if (!existing || candTs > existing.ts) {
+              bestByCode.set(code, { value: rawVal, ts: candTs, sourceIso, fromMemory: false });
+            }
+          }
+        }
+
+        // Ensure active manual overrides also survive even if DB read only had older/stale rows
+        loadManualOverridesIfNeeded();
+        for (const [code, override] of Object.entries(manualPriceOverrides)) {
+          if (Date.now() - override.savedAt > MANUAL_OVERRIDE_PROTECTION_MS) continue;
+          const existing = bestByCode.get(code);
+          if (!existing || existing.ts <= override.savedAt || (override.oldPrice > 0 && Math.abs(existing.value - override.oldPrice) < 0.001)) {
+            bestByCode.set(code, { value: override.price, ts: override.savedAt, sourceIso: override.iso, fromMemory: true });
+          }
+        }
+
+        for (const [code, chosen] of bestByCode.entries()) {
+          const prevMemVal = rates.parallel[code];
+          if (prevMemVal !== undefined && isSignificantChange(prevMemVal, chosen.value) && !chosen.fromMemory) {
+            rates.previousParallel[code] = prevMemVal;
+          }
+          rates.parallel[code] = chosen.value;
+          if (chosen.sourceIso) {
+            rates.lastChanged.parallel[code] = chosen.sourceIso;
+          }
+        }
+
         if (latest.recorded_at && (!rates.lastUpdated || new Date(latest.recorded_at) > new Date(rates.lastUpdated))) {
           rates.lastUpdated = latest.recorded_at;
         }
         
         for (const code in rates.parallel) {
           const currentVal = rates.parallel[code];
+          const chosenTs = bestByCode.get(code)?.ts ?? Number.POSITIVE_INFINITY;
           let prevDiffRow: any = null;
           let earliestRowWithCurrentVal: any = latest;
 
           for (let i = 0; i < parallelData.length; i++) {
             const row = parallelData[i];
             const rowVal = row.rates ? row.rates[code] : (code === 'USD' ? row.usd : undefined);
+            const rowTime = Date.parse((row.last_changed?.[code] || row.recorded_at || '') as string);
+            if (Number.isFinite(rowTime) && Number.isFinite(chosenTs) && rowTime > chosenTs) {
+              // Skip newer rows whose stale value lost to our reconciled current value
+              continue;
+            }
             if (rowVal !== undefined && isSignificantChange(rowVal, currentVal)) {
               prevDiffRow = row;
               break;

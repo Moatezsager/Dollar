@@ -16,7 +16,8 @@ import {
   saveToSupabase, 
   logPriceChange,
   logPriceChangesBatch, 
-  syncCheckRates 
+  syncCheckRates,
+  recordManualPriceOverrides
 } from '../../services/db.service';
 import { updateStats } from '../../services/reporting.service';
 import { getIO } from '../../socket/socket.service';
@@ -369,6 +370,15 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
           });
         }
 
+        if (typeof recordManualPriceOverrides === 'function') {
+          recordManualPriceOverrides(changeLogs.map(c => ({
+            code: c.currencyCode,
+            newPrice: c.newPrice,
+            oldPrice: c.oldPrice,
+            timestamp: c.timestamp
+          })));
+        }
+
         deps.broadcastRatesUpdate(rates);
 
         if (shouldPublishToSocial && manualUpdates.length > 0) {
@@ -625,6 +635,28 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
           success: false,
           message: `تعذر حفظ جميع الأسعار في قاعدة البيانات: ${saveResult.errors.join(' | ')}`
         });
+      }
+
+      if (typeof recordManualPriceOverrides === 'function') {
+        const overrideEntries = changeLogs.map(c => ({
+          code: c.currencyCode,
+          newPrice: c.newPrice,
+          oldPrice: c.oldPrice,
+          timestamp: c.timestamp
+        }));
+        if (checkPriceUpdate !== null) {
+          for (const checkId of ['USD_CHECKS', 'USD_JBANK', 'USD_NCB']) {
+            if (rates.parallel[checkId] === checkPriceUpdate && !overrideEntries.some(e => e.code === checkId)) {
+              overrideEntries.push({
+                code: checkId,
+                newPrice: checkPriceUpdate,
+                oldPrice: snapshot.parallel[checkId] || 0,
+                timestamp: nowIso
+              });
+            }
+          }
+        }
+        recordManualPriceOverrides(overrideEntries);
       }
 
       // Push live prices to visitors immediately via Socket.IO once persisted.

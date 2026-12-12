@@ -115,7 +115,7 @@ export function AdminAI({ token, config, setError, setSuccess, onSaved, decodeDa
 
   const fetchCurrentRates = async (): Promise<Record<string, number>> => {
     try {
-      const res = await fetch(`/api/rates?t=${Date.now()}`);
+      const res = await fetch(`/api/rates?t=${Date.now()}`, { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
         const data = typeof json === 'string' ? decodeData(json) : json;

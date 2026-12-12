@@ -65,14 +65,14 @@ registerRoute(
   })
 );
 
-// Cache API Rates (Network First)
+// Cache API Rates (Network First; never cache query-busted/forced refreshes)
 registerRoute(
-  /^\/api\/rates/i,
+  ({ url }) => url.origin === self.location.origin && url.pathname === '/api/rates' && !url.search,
   new NetworkFirst({
     cacheName: 'rates-cache',
-    networkTimeoutSeconds: 3,
+    networkTimeoutSeconds: 10,
     plugins: [
-      new ExpirationPlugin({ maxEntries: 5, maxAgeSeconds: 60 * 60 })
+      new ExpirationPlugin({ maxEntries: 5, maxAgeSeconds: 300 })
     ]
   })
 );

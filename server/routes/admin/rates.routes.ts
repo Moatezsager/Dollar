@@ -124,7 +124,8 @@ const NEW_METAL_TERM_DEFAULTS: Record<string, { id: string; name: string; regex:
 async function notifyWorkerManualBroadcast(
   updates: { id: string; name: string; oldVal: number; newVal: number; flag: string }[],
   target: 'all' | 'telegram' | 'facebook' = 'all',
-  timeoutMs = 10000
+  timeoutMs = 10000,
+  queueOnly = false
 ): Promise<void> {
   const workerUrl = (process.env.WORKER_SERVER_URL || '').trim();
   const secret = (process.env.WORKER_INTERNAL_SECRET || '').trim();
@@ -132,7 +133,8 @@ async function notifyWorkerManualBroadcast(
     throw new Error('WORKER_SERVER_URL or WORKER_INTERNAL_SECRET is not configured; social publishing was not requested.');
   }
 
-  const response = await fetch(`${workerUrl.replace(/\/+$/, '')}/api/internal/manual-broadcast`, {
+  const endpoint = queueOnly ? 'queue-saved-rates' : 'manual-broadcast';
+  const response = await fetch(`${workerUrl.replace(/\/+$/, '')}/api/internal/${endpoint}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -399,8 +401,8 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         const publishUpdates = manualUpdates
           .filter(item => !CHECK_TRIO.some(id => id === item.id) || saved[item.id] === saved.USD_CHECKS)
           .map(item => ({ ...item, newVal: saved[item.id] }));
-        if (shouldPublishToSocial && publishUpdates.length > 0) {
-          notifyWorkerManualBroadcast(publishUpdates, 'all', 2500).catch(e => {
+        if (publishUpdates.length > 0) {
+          notifyWorkerManualBroadcast(publishUpdates, 'all', 10000, !shouldPublishToSocial).catch(e => {
             console.error("[Manual Extract Broadcast Error]:", e);
           });
         }
@@ -534,7 +536,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
   // Manual Rates update
   router.post('/rates', serializeManualPriceWrite(async (req, res) => {
     try {
-      const { updates, publishToSocial } = req.body || {};
+      const { updates, publishToSocial, queueAfterSave } = req.body || {};
       const shouldPublishToSocial = publishToSocial === true;
 
       if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
@@ -679,10 +681,10 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       let socialPublished = false;
       let socialWarning: string | undefined;
 
-      if (shouldPublishToSocial && changedCurrencies.length > 0) {
+      if ((shouldPublishToSocial || queueAfterSave === true) && changedCurrencies.length > 0) {
         try {
           console.log(`[Admin Update] Optional social publish requested for ${changedCurrencies.length} updates...`);
-          await notifyWorkerManualBroadcast(changedCurrencies, 'all', 2500);
+          await notifyWorkerManualBroadcast(changedCurrencies, 'all', shouldPublishToSocial ? 2500 : 10000, !shouldPublishToSocial);
           socialPublished = true;
         } catch (err: any) {
           console.error("[Admin Update] Optional social broadcast error:", err);
@@ -697,7 +699,11 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         ? socialPublished
           ? `تم حفظ ${savedCount} سعر وتحديث شاشات الزوار وإرسال طلب النشر لمنصات التواصل بنجاح.`
           : `تم حفظ ${savedCount} سعر وتحديث شاشات الزوار، لكن تعذر تأكيد النشر على منصات التواصل.`
-        : `تم حفظ ${savedCount} سعر في قاعدة البيانات وتحديث شاشات الزوار مباشرة (دون نشر على منصات التواصل).`;
+        : queueAfterSave === true && socialPublished
+          ? `تم حفظ ${savedCount} سعر وإرسال التحديثات إلى طابور Worker.`
+          : queueAfterSave === true && socialWarning
+            ? `تم حفظ ${savedCount} سعر، وتعذر تأكيد إضافتها إلى الطابور.`
+            : `تم حفظ ${savedCount} سعر في قاعدة البيانات وتحديث شاشات الزوار مباشرة.`;
 
       res.json({
         success: true,

@@ -62,7 +62,7 @@ async function main() {
   }, {
     process: { env: { WORKER_SERVER_URL: 'https://worker.invalid', WORKER_INTERNAL_SECRET: 'fixture-only' } },
     fetch: async (url, init) => {
-      assert.equal(url, 'https://worker.invalid/api/internal/manual-broadcast');
+      assert.match(url, /^https:\/\/worker\.invalid\/api\/internal\/(manual-broadcast|queue-saved-rates)$/);
       external.push(JSON.parse(init.body).updates);
       return { ok: true, json: async () => ({ success: true }) };
     }
@@ -103,6 +103,9 @@ async function main() {
   assert.equal(await submit('/rates', { updates: { USD_JBANK: 11.7 }, publishToSocial: true }), 200);
   assert.equal(rates.parallel.USD_CHECKS, 12);
   assert.equal(external.length, 1, 'An unmatched bank quote cannot be published as the general checks price');
+  assert.equal(await submit('/rates', { updates: { USD: 11.85 }, queueAfterSave: true }), 200);
+  assert.equal(external.length, 2);
+  assert.equal(external[1][0].newVal, 11.85);
   console.log('PASS manual persistence, price logs, Socket.IO publication, saved prices on Worker requests and timestamp-based override protection');
 }
 

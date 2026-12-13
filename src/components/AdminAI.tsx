@@ -408,7 +408,8 @@ export function AdminAI({ token, config, setError, setSuccess, onSaved, decodeDa
         body: JSON.stringify({
           updates: updatesToSend,
           isManual: true,
-          publishToSocial
+          publishToSocial,
+          queueAfterSave: true
         })
       });
       const data = await res.json().catch(() => null);
@@ -940,7 +941,7 @@ export function AdminAI({ token, config, setError, setSuccess, onSaved, decodeDa
               <div className="flex flex-col gap-3 text-sm text-slate-300">
                 <div>
                   سيتم حفظ <span className="text-emerald-400 font-black tabular-nums">{selectedCount}</span> أسعار محددة في قاعدة البيانات وتحديث شاشات الزوار مباشرة
-                  {!publishToSocial && <span className="text-slate-400"> (دون نشر على منصات التواصل)</span>}
+                  {!publishToSocial && <span className="text-slate-400"> (إضافة إلى طابور النشر)</span>}
                 </div>
                 <label className="inline-flex items-center gap-2.5 cursor-pointer select-none rounded-xl border border-slate-700/60 bg-black/40 px-3.5 py-2.5 text-xs text-slate-300 hover:border-slate-600 hover:text-white transition-colors w-fit">
                   <input

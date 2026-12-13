@@ -17,7 +17,8 @@ import {
   logPriceChange,
   logPriceChangesBatch, 
   syncCheckRates,
-  recordManualPriceOverrides
+  recordManualPriceOverrides,
+  CHECK_TRIO
 } from '../../services/db.service';
 import { updateStats } from '../../services/reporting.service';
 import { getIO } from '../../socket/socket.service';
@@ -60,11 +61,16 @@ const ADMIN_CURRENCY_LABELS: Record<string, { name: string; flag: string }> = {
   SILVER_BAR: { name: "سبائك فضة", flag: "silver" }
 };
 
-function writePriceChangeLogs(changes: PriceChangeLog[]): Promise<void> {
-  if (typeof logPriceChangesBatch === 'function') {
-    return logPriceChangesBatch(changes);
+async function writePriceChangeLogs(changes: PriceChangeLog[]): Promise<void> {
+  const finalChanges = new Map<string, PriceChangeLog>();
+  for (const change of changes) {
+    const first = finalChanges.get(change.currencyCode);
+    finalChanges.set(change.currencyCode, { ...change, oldPrice: first?.oldPrice ?? change.oldPrice });
   }
-  return Promise.all(changes.map(change => logPriceChange(change))).then(() => undefined);
+  const savedChanges = [...finalChanges.values()];
+  for (const change of savedChanges) updateStats(change.currencyCode, change.newPrice);
+  if (typeof logPriceChangesBatch === 'function') await logPriceChangesBatch(savedChanges);
+  else await Promise.all(savedChanges.map(change => logPriceChange(change)));
 }
 
 function snapshotParallelState() {
@@ -81,6 +87,17 @@ function restoreParallelState(snapshot: ReturnType<typeof snapshotParallelState>
   rates.previousParallel = snapshot.previousParallel;
   rates.lastChanged.parallel = snapshot.lastChangedParallel;
   rates.lastUpdated = snapshot.lastUpdated;
+}
+
+let manualPriceWrite = Promise.resolve();
+function serializeManualPriceWrite(handler: (req: express.Request, res: express.Response) => Promise<unknown>) {
+  return (req: express.Request, res: express.Response) => {
+    const next = manualPriceWrite.then(() => {
+      if (!res.headersSent && !res.destroyed) return handler(req, res);
+    });
+    manualPriceWrite = next.then(() => {}, () => {});
+    return next;
+  };
 }
 
 const NEW_METAL_TERM_DEFAULTS: Record<string, { id: string; name: string; regex: string; min: number; max: number; isInverse: boolean; flag: string }> = {
@@ -269,7 +286,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
   });
 
   // Manual Extract
-  router.post('/manual-extract', async (req: express.Request, res: express.Response) => {
+  router.post('/manual-extract', serializeManualPriceWrite(async (req, res) => {
     try {
       const { text, publishToSocial } = req.body || {};
       const shouldPublishToSocial = publishToSocial === true;
@@ -324,7 +341,6 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         rates.lastChanged.parallel[item.code] = nowIso;
         anyChanged = true;
 
-        updateStats(item.code, item.value);
         changeLogs.push({
           id: Math.random().toString(36).substring(2, 9),
           currencyCode: item.code,
@@ -354,21 +370,20 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       }
 
       if (anyChanged || manualUpdates.length > 0) {
-        await syncCheckRates("استخراج المشرف");
+        await syncCheckRates("استخراج المشرف", undefined, changeLogs);
         rates.lastUpdated = nowIso;
-        const [saveResult] = await Promise.all([
-          saveToSupabase('parallel'),
-          writePriceChangeLogs(changeLogs)
-        ]);
+        const saved = { ...rates.parallel };
+        const saveResult = await saveToSupabase('parallel');
 
-        if (saveResult && saveResult.ok === false) {
+        if (saveResult?.skipped || (saveResult?.ok === false && !saveResult.savedTables.includes('parallel_rates'))) {
           restoreParallelState(snapshot);
           if (res.headersSent || res.destroyed) return;
           return res.status(503).json({
             success: false,
-            message: `تعذر حفظ الأسعار المستخرجة في قاعدة البيانات: ${saveResult.errors.join(' | ')}`
+            message: 'تعذر حفظ الأسعار المستخرجة في قاعدة البيانات.'
           });
         }
+        await writePriceChangeLogs(changeLogs);
 
         if (typeof recordManualPriceOverrides === 'function') {
           recordManualPriceOverrides(changeLogs.map(c => ({
@@ -381,8 +396,11 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
 
         deps.broadcastRatesUpdate(rates);
 
-        if (shouldPublishToSocial && manualUpdates.length > 0) {
-          notifyWorkerManualBroadcast(manualUpdates, 'all', 2500).catch(e => {
+        const publishUpdates = manualUpdates
+          .filter(item => !CHECK_TRIO.some(id => id === item.id) || saved[item.id] === saved.USD_CHECKS)
+          .map(item => ({ ...item, newVal: saved[item.id] }));
+        if (shouldPublishToSocial && publishUpdates.length > 0) {
+          notifyWorkerManualBroadcast(publishUpdates, 'all', 2500).catch(e => {
             console.error("[Manual Extract Broadcast Error]:", e);
           });
         }
@@ -400,7 +418,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         res.status(500).json({ success: false, message: `خطأ أثناء الحفظ: ${err?.message || 'فشل العملية'}` });
       }
     }
-  });
+  }));
 
   // Essale Fetch
   router.post('/fetch-essale', async (req: express.Request, res: express.Response) => {
@@ -514,7 +532,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
   });
 
   // Manual Rates update
-  router.post('/rates', async (req: express.Request, res: express.Response) => {
+  router.post('/rates', serializeManualPriceWrite(async (req, res) => {
     try {
       const { updates, publishToSocial } = req.body || {};
       const shouldPublishToSocial = publishToSocial === true;
@@ -573,8 +591,6 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         rates.lastChanged.parallel[code] = nowIso;
         anyChanged = true;
 
-        updateStats(code, numVal);
-
         changeLogs.push({
           id: Math.random().toString(36).substring(2, 9),
           currencyCode: code,
@@ -601,10 +617,10 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
 
       // المزامنة الفورية لثلاثي الصكوك (دولار صكوك، صكوك تجاري، صكوك جمهورية)
       if (checkPriceUpdate !== null) {
-        const synced = await syncCheckRates("تعديل يدوي من المشرف", checkPriceUpdate);
+        const synced = await syncCheckRates("تعديل يدوي من المشرف", checkPriceUpdate, changeLogs);
         if (synced) anyChanged = true;
 
-        changedCurrencies.push({
+        if (rates.parallel.USD_CHECKS === checkPriceUpdate) changedCurrencies.push({
           id: 'USD_CHECKS',
           name: 'دولار أمريكي (صكوك)',
           oldVal: checkOldPrice !== null ? checkOldPrice : checkPriceUpdate,
@@ -623,19 +639,17 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       }
 
       rates.lastUpdated = nowIso;
-      const [saveResult] = await Promise.all([
-        saveToSupabase('parallel'),
-        writePriceChangeLogs(changeLogs)
-      ]);
+      const saveResult = await saveToSupabase('parallel');
 
-      if (saveResult && saveResult.ok === false) {
+      if (saveResult?.skipped || (saveResult?.ok === false && !saveResult.savedTables.includes('parallel_rates'))) {
         restoreParallelState(snapshot);
         if (res.headersSent || res.destroyed) return;
         return res.status(503).json({
           success: false,
-          message: `تعذر حفظ جميع الأسعار في قاعدة البيانات: ${saveResult.errors.join(' | ')}`
+          message: 'تعذر حفظ الأسعار في قاعدة البيانات.'
         });
       }
+      await writePriceChangeLogs(changeLogs);
 
       if (typeof recordManualPriceOverrides === 'function') {
         const overrideEntries = changeLogs.map(c => ({
@@ -699,7 +713,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         res.status(500).json({ success: false, message: `خطأ أثناء الحفظ: ${err.message || 'فشل العملية'}` });
       }
     }
-  });
+  }));
 
   return router;
 }

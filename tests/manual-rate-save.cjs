@@ -1,0 +1,109 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const express = require('express');
+const { transformSync } = require('esbuild');
+
+function load(file, dependencies, extra = {}) {
+  const code = transformSync(fs.readFileSync(file, 'utf8'), { loader: 'ts', format: 'cjs' }).code;
+  const mod = { exports: {} };
+  vm.runInNewContext(code, {
+    module: mod, exports: mod.exports, structuredClone, AbortSignal, Date,
+    console: { log() {}, warn() {}, error() {} },
+    require(name) {
+      if (Object.hasOwn(dependencies, name)) return dependencies[name];
+      throw Error('Unexpected import: ' + name);
+    },
+    ...extra
+  }, { filename: file });
+  return mod.exports;
+}
+
+async function main() {
+  const original = Date.now() - 10000;
+  const iso = ms => new Date(ms).toISOString();
+  const rates = { parallel: { USD: 11.7, USD_CHECKS: 12, USD_NCB: 12, USD_JBANK: 12 }, official: {},
+    previousParallel: {}, previousOfficial: {}, lastChanged: { parallel: { USD: iso(original) }, official: {} }, lastUpdated: iso(original) };
+  const state = { rates };
+  const appConfig = { terms: [] };
+  const reporting = { updateStats(id, price) { events.push(['stat', id, price]); } };
+  const events = [], external = [];
+  let fail = true, parallelRow;
+  const supabase = { from(table) {
+    let inserted;
+    const query = {
+      insert(rows) { inserted = structuredClone(rows); return query; },
+      select() { return query; }, order() { return query; }, limit() { return query; },
+      then(resolve, reject) {
+        return Promise.resolve().then(() => {
+          if (!inserted) return { data: table === 'parallel_rates' ? [parallelRow] : [], error: null };
+          if (table === 'parallel_rates') {
+            events.push([fail ? 'save-failed' : 'saved', inserted[0]]);
+            if (fail) return { error: new Error('fixture write failed') };
+          }
+          if (table === 'price_changes_log') events.push(['logs', inserted]);
+          return { error: null };
+        }).then(resolve, reject);
+      }
+    };
+    return query;
+  } };
+  const service = load('server/services/db.service.ts', {
+    '../db': { db: {}, supabase, supabaseAnonKey: 'fixture-only' }, '../state': state, '../config': { appConfig },
+    '../utils/helpers': { METAL_IDS: [], isSignificantChange: (a, b) => a !== b },
+    './reporting.service': reporting, './rate-history-archive.service': {},
+    './alert.service': { checkAndAlertIfCritical: async () => {} }
+  });
+  const router = load('server/routes/admin/rates.routes.ts', {
+    express, '../../state': state, '../../config': { appConfig }, '../../services/db.service': service,
+    '../../services/reporting.service': reporting, '../../utils/helpers': { ALLOWED_GOLD_IDS: [] },
+    '../../socket/socket.service': { getIO: () => null },
+    '../../services/scraper.service': { extractRatesFromText: () => [{ code: 'USD', value: 11.8 }] }
+  }, {
+    process: { env: { WORKER_SERVER_URL: 'https://worker.invalid', WORKER_INTERNAL_SECRET: 'fixture-only' } },
+    fetch: async (url, init) => {
+      assert.equal(url, 'https://worker.invalid/api/internal/manual-broadcast');
+      external.push(JSON.parse(init.body).updates);
+      return { ok: true, json: async () => ({ success: true }) };
+    }
+  }).createAdminRatesRouter({ broadcastRatesUpdate: prices => events.push(['socket', prices.parallel.USD]) });
+
+  async function submit(path, body) {
+    let status = 200;
+    await router.stack.find(layer => layer.route?.path === path).route.stack[0].handle({ body }, {
+      status(value) { status = value; return this; }, json() {}
+    });
+    return status;
+  }
+  for (const [path, body] of [['/manual-extract', { text: 'fixture' }], ['/rates', { updates: { USD_CHECKS: 12.2 } }]]) {
+    assert.equal(await submit(path, { ...body, publishToSocial: true }), 503);
+    assert.equal(rates.parallel.USD, 11.7);
+    assert.equal(rates.parallel.USD_CHECKS, 12);
+    assert.equal(rates.parallel.USD_JBANK, 12);
+    assert.deepEqual(events.map(event => event[0]), ['save-failed']);
+    assert.equal(external.length, 0);
+    events.length = 0;
+  }
+
+  fail = false;
+  assert.equal(await submit('/manual-extract', { text: 'fixture', publishToSocial: true }), 200);
+  assert.equal(events[0][0], 'saved');
+  assert.equal(events[0][1].usd, 11.8);
+  assert.equal(events.find(event => event[0] === 'logs')[1][0].new_price, 11.8);
+  assert.equal(external[0][0].newVal, 11.8);
+  const manualTime = Date.parse(rates.lastChanged.parallel.USD);
+
+  parallelRow = { usd: 11.7, rates: {}, recorded_at: iso(manualTime + 1000), last_changed: { USD: iso(original) } };
+  await service.loadLatestRatesFromSupabase();
+  assert.equal(rates.parallel.USD, 11.8, 'New row time alone does not override the saved manual price');
+  parallelRow = { ...parallelRow, recorded_at: iso(manualTime + 2000), last_changed: { USD: iso(manualTime + 1500) } };
+  await service.loadLatestRatesFromSupabase();
+  assert.equal(rates.parallel.USD, 11.7, 'A later observation may legitimately return to the old price');
+
+  assert.equal(await submit('/rates', { updates: { USD_JBANK: 11.7 }, publishToSocial: true }), 200);
+  assert.equal(rates.parallel.USD_CHECKS, 12);
+  assert.equal(external.length, 1, 'An unmatched bank quote cannot be published as the general checks price');
+  console.log('PASS manual persistence, price logs, Socket.IO publication, saved prices on Worker requests and timestamp-based override protection');
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

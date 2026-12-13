@@ -147,14 +147,7 @@ function isBlockedByManualOverride(code: string, candidateValue: number, candida
   if (!override) return false;
   if (Math.abs(candidateValue - override.price) < 0.0001) return false;
   const candTs = Date.parse(candidateIso || '');
-  if (!Number.isFinite(candTs) || candTs <= override.savedAt) {
-    return true;
-  }
-  // Protect against Worker re-emitting the exact pre-edit old value before syncing
-  if (override.oldPrice > 0 && Math.abs(candidateValue - override.oldPrice) < 0.001) {
-    return true;
-  }
-  return false;
+  return !Number.isFinite(candTs) || candTs <= override.savedAt;
 }
 
 export function loadLatestRatesFromSupabase(): Promise<void> {
@@ -178,7 +171,7 @@ export function loadLatestRatesFromSupabase(): Promise<void> {
         if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || code.toUpperCase() === 'OFFICIAL_USD') continue;
         const sourceTime = market === 'parallel' ? row.last_changed?.[code] : null;
         if (Date.parse(sourceTime || row.recorded_at) < Date.parse(rates.lastChanged[market][code] || '')) continue;
-        if (market === 'parallel' && isBlockedByManualOverride(code, value, sourceTime || row.recorded_at)) {
+        if (market === 'parallel' && isBlockedByManualOverride(code, value, sourceTime || undefined)) {
           console.warn(`[Sync] Protected manual rate ${code}=${current[code]} against stale revert to ${value}`);
           continue;
         }
@@ -357,7 +350,7 @@ async function readRatesFromDB(force: boolean) {
             const sourceIso = Number.isFinite(explicitTs) ? String(explicitChange) : (row.recorded_at || '');
             const candTs = Number.isFinite(explicitTs) ? explicitTs : (Number.isFinite(rowRecordedTs) ? rowRecordedTs : 0);
 
-            if (isBlockedByManualOverride(code, rawVal, sourceIso)) {
+            if (isBlockedByManualOverride(code, rawVal, explicitChange)) {
               continue;
             }
 
@@ -373,7 +366,7 @@ async function readRatesFromDB(force: boolean) {
         for (const [code, override] of Object.entries(manualPriceOverrides)) {
           if (Date.now() - override.savedAt > MANUAL_OVERRIDE_PROTECTION_MS) continue;
           const existing = bestByCode.get(code);
-          if (!existing || existing.ts <= override.savedAt || (override.oldPrice > 0 && Math.abs(existing.value - override.oldPrice) < 0.001)) {
+          if (!existing || existing.ts <= override.savedAt) {
             bestByCode.set(code, { value: override.price, ts: override.savedAt, sourceIso: override.iso, fromMemory: true });
           }
         }
@@ -492,41 +485,42 @@ export async function saveToSupabase(type: 'parallel' | 'official' | 'both' = 'b
     const savedTables: string[] = [];
     const errors: string[] = [];
     const now = new Date().toISOString();
+    const saved = structuredClone(rates);
     
     if (type === 'parallel' || type === 'both') {
-      if (rates.parallel.USD >= 5.5) {
-        console.log(`[DB] Saving parallel rates to Supabase (USD: ${rates.parallel.USD})...`);
+      if (saved.parallel.USD >= 5.5) {
+        console.log(`[DB] Saving parallel rates to Supabase (USD: ${saved.parallel.USD})...`);
         operations.push({
           table: 'parallel_rates',
           critical: true,
           promise: supabase.from('parallel_rates').insert([{
-            usd: rates.parallel.USD,
-            rates: rates.parallel,
-            last_changed: rates.lastChanged.parallel,
-            recorded_at: rates.lastUpdated || now
+            usd: saved.parallel.USD,
+            rates: saved.parallel,
+            last_changed: saved.lastChanged.parallel,
+            recorded_at: saved.lastUpdated || now
           }])
         });
       } else {
-        const hasNonMetalParallel = Object.keys(rates.parallel).some(
-          code => !METAL_IDS.includes(code) && Number(rates.parallel[code]) > 0
+        const hasNonMetalParallel = Object.keys(saved.parallel).some(
+          code => !METAL_IDS.includes(code) && Number(saved.parallel[code]) > 0
         );
         if (hasNonMetalParallel) {
           const msg = 'parallel_rates: missing valid reference USD rate (>= 5.5)';
-          console.error(`[DB] Cannot save parallel_rates: USD=${rates.parallel.USD}`);
+          console.error(`[DB] Cannot save parallel_rates: USD=${saved.parallel.USD}`);
           errors.push(msg);
         }
       }
     }
     
     if (type === 'official' || type === 'both') {
-      if (rates.official.USD > 0) {
-        console.log(`[DB] Saving official rates to Supabase (USD: ${rates.official.USD})...`);
+      if (saved.official.USD > 0) {
+        console.log(`[DB] Saving official rates to Supabase (USD: ${saved.official.USD})...`);
         operations.push({
           table: 'official_rates',
           critical: true,
           promise: supabase.from('official_rates').insert([{
-            usd: rates.official.USD,
-            rates: rates.official,
+            usd: saved.official.USD,
+            rates: saved.official,
             recorded_at: now
           }])
         });
@@ -539,9 +533,9 @@ export async function saveToSupabase(type: 'parallel' | 'official' | 'both' = 'b
       let hasMetals = false;
       
       METAL_IDS.forEach(id => {
-        if (rates.parallel[id]) {
-          metalRates[id] = rates.parallel[id];
-          metalChanges[id] = rates.lastChanged.parallel[id] || rates.lastUpdated || now;
+        if (saved.parallel[id]) {
+          metalRates[id] = saved.parallel[id];
+          metalChanges[id] = saved.lastChanged.parallel[id] || saved.lastUpdated || now;
           hasMetals = true;
         }
       });
@@ -553,20 +547,20 @@ export async function saveToSupabase(type: 'parallel' | 'official' | 'both' = 'b
           promise: supabase.from('metal_rates').insert([{
             rates: metalRates,
             last_changed: metalChanges,
-            recorded_at: rates.lastUpdated || now
+            recorded_at: saved.lastUpdated || now
           }])
         });
       }
     }
 
-    if (rates.parallel.USD > 0 && rates.official.USD > 0) {
+    if (saved.parallel.USD > 0 && saved.official.USD > 0) {
       const legacyRecord = { 
-        usd_parallel: rates.parallel.USD, 
-        usd_official: rates.official.USD,
-        rates_parallel: rates.parallel,
-        rates_official: rates.official,
-        last_changed: rates.lastChanged,
-        recorded_at: rates.lastUpdated || now
+        usd_parallel: saved.parallel.USD,
+        usd_official: saved.official.USD,
+        rates_parallel: saved.parallel,
+        rates_official: saved.official,
+        last_changed: saved.lastChanged,
+        recorded_at: saved.lastUpdated || now
       };
       operations.push({
         table: 'exchange_rates',
@@ -594,8 +588,8 @@ export async function saveToSupabase(type: 'parallel' | 'official' | 'both' = 'b
         } else {
           savedTables.push(op.table);
           if (op.table === 'parallel_rates') {
-            const savedAt = Date.parse(rates.lastUpdated || now);
-            if (Number.isFinite(savedAt)) loadedAt.parallel = savedAt;
+            const savedAt = Date.parse(saved.lastUpdated || now);
+            if (Number.isFinite(savedAt)) loadedAt.parallel = Math.max(loadedAt.parallel, savedAt);
           }
           console.log(`[DB] Successfully saved ${op.table} to Supabase.`);
         }
@@ -805,7 +799,7 @@ async function readHistoryFromSupabase() {
 
 export const CHECK_TRIO = ["USD_CHECKS", "USD_JBANK", "USD_NCB"] as const;
 
-export async function syncCheckRates(source: string = "تزامن تلقائي", explicitPrice?: number) {
+export async function syncCheckRates(source: string = "تزامن تلقائي", explicitPrice?: number, pendingLogs?: PriceChangeLog[]) {
   let targetPrice = explicitPrice || 0;
   let latestCheckTime = 0;
 
@@ -861,14 +855,15 @@ export async function syncCheckRates(source: string = "تزامن تلقائي",
           source: `${source} (مزامنة الصكوك)`,
           timestamp: new Date().toISOString()
         });
-        try {
+        if (!pendingLogs) try {
           updateStats(id, targetPrice);
         } catch (e) {}
         console.log(`[Sync] Synced ${id} to ${targetPrice} from check trio. Source: ${source}`);
       }
     }
     if (syncedChanges.length > 0) {
-      await logPriceChangesBatch(syncedChanges);
+      if (pendingLogs) pendingLogs.push(...syncedChanges);
+      else await logPriceChangesBatch(syncedChanges);
     }
     return anyChanged;
   }

@@ -11,6 +11,10 @@ const OFFICIAL_CHANGE_THRESHOLD = 0.00005;
 
 export let lastRatesFetchTime = 0;
 export const RATES_CACHE_TTL = 30 * 1000; // 30 seconds
+const RATE_SNAPSHOT_LOOKBACK = 60;
+const PUBLIC_RATE_REFRESH_INTERVAL = 5000;
+const DATABASE_READ_RETRY_DELAY = 30000;
+let ratesRetryAt = 0;
 
 export let lastHistoryFetchTime = 0;
 export const HISTORY_CACHE_TTL = 60 * 1000; // 1 minute
@@ -154,11 +158,12 @@ export function loadLatestRatesFromSupabase(): Promise<void> {
   if (latestLoad) return latestLoad;
   latestLoad = (async () => {
     if (!supabase) throw new Error('Database unavailable for rates synchronization');
+    const signal = AbortSignal.timeout(4000);
     const [parallel, official] = await Promise.all([
       supabase.from('parallel_rates').select('usd, rates, recorded_at, last_changed')
-        .order('recorded_at', { ascending: false }).limit(1),
+        .order('recorded_at', { ascending: false }).limit(1).abortSignal(signal),
       supabase.from('official_rates').select('usd, rates, recorded_at')
-        .order('recorded_at', { ascending: false }).limit(1)
+        .order('recorded_at', { ascending: false }).limit(1).abortSignal(signal)
     ]);
     if (parallel.error || official.error) throw parallel.error || official.error;
     for (const market of ['parallel', 'official'] as const) {
@@ -187,6 +192,7 @@ export function loadLatestRatesFromSupabase(): Promise<void> {
     await syncCheckRates("مزامنة Worker");
     clearDbCache();
     lastRatesFetchTime = Date.now();
+    ratesRetryAt = 0;
   })().finally(() => { latestLoad = null; });
   return latestLoad;
 }
@@ -227,8 +233,11 @@ export async function logPriceChange(change: PriceChangeLog) {
 
 let ratesInitialization: Promise<void> | null = null;
 
-export function initializeRatesFromDB(force = false): Promise<void> {
+export function initializeRatesFromDB(force = false, publicRequest = false): Promise<void> {
   if (ratesInitialization) return ratesInitialization;
+  const now = Date.now();
+  if ((!force || publicRequest) && now < ratesRetryAt) return Promise.resolve();
+  if (force && publicRequest && now - lastRatesFetchTime < PUBLIC_RATE_REFRESH_INTERVAL) return Promise.resolve();
   ratesInitialization = readRatesFromDB(force).finally(() => { ratesInitialization = null; });
   return ratesInitialization;
 }
@@ -242,17 +251,20 @@ async function readRatesFromDB(force: boolean) {
   
   try {
     console.log(`[DB] Initializing rates from Supabase (force=${force})...`);
+    const signal = AbortSignal.timeout(8000);
     const { data: parallelData, error: parallelError } = await supabase
       .from('parallel_rates')
       .select('usd,rates,recorded_at,last_changed')
       .order('recorded_at', { ascending: false })
-      .limit(1000);
+      .limit(RATE_SNAPSHOT_LOOKBACK)
+      .abortSignal(signal);
 
     const { data: officialData, error: officialError } = await supabase
       .from('official_rates')
       .select('usd,rates,recorded_at')
       .order('recorded_at', { ascending: false })
-      .limit(1000);
+      .limit(RATE_SNAPSHOT_LOOKBACK)
+      .abortSignal(signal);
 
     const isParallelTableMissing = parallelError && parallelError.message.includes('relation "parallel_rates" does not exist');
     const isOfficialTableMissing = officialError && officialError.message.includes('relation "official_rates" does not exist');
@@ -263,7 +275,10 @@ async function readRatesFromDB(force: boolean) {
         .from('exchange_rates')
         .select('rates_parallel,rates_official,last_changed,recorded_at')
         .order('recorded_at', { ascending: false })
-        .limit(50);
+        .limit(50)
+        .abortSignal(signal);
+
+      if (error) throw error;
         
       if (!error && data && data.length > 0) {
         const latestRow = data[0];
@@ -460,9 +475,14 @@ async function readRatesFromDB(force: boolean) {
       }
     }
     
+    if (!isParallelTableMissing && !isOfficialTableMissing && (parallelError || officialError)) {
+      throw parallelError || officialError;
+    }
     lastRatesFetchTime = Date.now();
+    ratesRetryAt = 0;
     console.log(`[DB] Successfully loaded state from separated tables (Parallel USD: ${rates.parallel.USD})`);
   } catch (err) {
+    ratesRetryAt = Date.now() + DATABASE_READ_RETRY_DELAY;
     console.error("Error initializing rates from DB:", err);
   }
 }
@@ -619,11 +639,19 @@ export async function saveToSupabase(type: 'parallel' | 'official' | 'both' = 'b
 }
 
 let historyRead: { generation: number; promise: Promise<HistoryPoint[]> } | null = null;
+let historyFailure: { generation: number; retryAt: number } | null = null;
 
-export function fetchHistoryFromSupabase(strict = false): Promise<HistoryPoint[]> {
+export function fetchHistoryFromSupabase(strict = false, publicRequest = false): Promise<HistoryPoint[]> {
   if (cachedHistory && Date.now() - lastHistoryFetchTime < HISTORY_CACHE_TTL) return Promise.resolve(cachedHistory);
   if (!historyRead || historyRead.generation !== historyGeneration) {
-    const pending = { generation: historyGeneration, promise: readHistoryFromSupabase() };
+    if (publicRequest && historyFailure?.generation === historyGeneration && Date.now() < historyFailure.retryAt) {
+      return strict ? Promise.reject(new Error('History temporarily unavailable')) : Promise.resolve(history);
+    }
+    const generation = historyGeneration;
+    const pending = { generation, promise: readHistoryFromSupabase().catch(error => {
+      if (generation === historyGeneration) historyFailure = { generation, retryAt: Date.now() + DATABASE_READ_RETRY_DELAY };
+      throw error;
+    }) };
     historyRead = pending;
     pending.promise = pending.promise.finally(() => { if (historyRead === pending) historyRead = null; });
   }
@@ -664,15 +692,6 @@ async function readHistoryFromSupabase() {
       readHistoryRows('official_rates', 'recorded_at, usd, rates', cutoff, until, signal),
       readHistoryRows('metal_rates', 'recorded_at, rates', cutoff, until, signal)
     ]);
-    const archiveStart = getLibyaDateString(new Date(Date.parse(archiveCutoff))), rawStart = getLibyaDateString(new Date(Date.parse(cutoff)));
-    const archiveResults = await Promise.all(['parallel_rates', 'official_rates', 'metal_rates'].map(source_table =>
-      supabase!.from('rate_history_daily').select('source_table, local_date, mean_rates, low_rates, high_rates, last_rates, weekly_close_rates, observations')
-        .eq('source_table', source_table).gte('local_date', archiveStart).lt('local_date', rawStart)
-        .order('local_date', { ascending: true }).limit(200).abortSignal(signal)));
-    const archiveUnavailable = archiveResults.some(result => ['42P01', 'PGRST205'].includes(result.error?.code));
-    if (archiveResults.some(result => result.error && !['42P01', 'PGRST205'].includes(result.error.code))) throw new Error('Daily history archive read failed');
-    const archivedRows = archiveUnavailable ? [] : archiveResults.flatMap(result => result.data || []);
-
     if (parallelRes.error?.message.includes('relation "parallel_rates" does not exist') || 
         officialRes.error?.message.includes('relation "official_rates" does not exist')) {
         
@@ -697,6 +716,15 @@ async function readHistoryFromSupabase() {
 
     if ([parallelRes, officialRes, metalRes].some(result => result.error || !result.data)) throw new Error('Incomplete history read');
     if (generation !== historyGeneration) throw new Error('History changed during read');
+    const archiveStart = getLibyaDateString(new Date(Date.parse(archiveCutoff))), rawStart = getLibyaDateString(new Date(Date.parse(cutoff)));
+    const archiveResults = await Promise.all(['parallel_rates', 'official_rates', 'metal_rates'].map(source_table =>
+      supabase!.from('rate_history_daily').select('source_table, local_date, mean_rates, low_rates, high_rates, last_rates, weekly_close_rates, observations')
+        .eq('source_table', source_table).gte('local_date', archiveStart).lt('local_date', rawStart)
+        .order('local_date', { ascending: true }).limit(200).abortSignal(signal)));
+    if (generation !== historyGeneration) throw new Error('History changed during read');
+    const archiveUnavailable = archiveResults.some(result => ['42P01', 'PGRST205'].includes(result.error?.code));
+    if (archiveResults.some(result => result.error && !['42P01', 'PGRST205'].includes(result.error.code))) throw new Error('Daily history archive read failed');
+    const archivedRows = archiveUnavailable ? [] : archiveResults.flatMap(result => result.data || []);
     const parallelData = parallelRes.data || [];
     const officialData = officialRes.data || [];
     const metalData = metalRes.data || [];

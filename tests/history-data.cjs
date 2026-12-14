@@ -7,6 +7,8 @@ const { transformSync } = require('esbuild');
 async function main() {
   let queries = 0;
   let readFailure = false;
+  let dbNow = Date.now();
+  class DatabaseClock extends Date { static now() { return dbNow; } }
   const rows = {
     metal_rates: [
       { recorded_at: '2026-10-10T10:00:00Z', rates: { GOLD_SCRAP_18: 100 } },
@@ -48,7 +50,7 @@ async function main() {
   const filename = path.join(process.cwd(), 'server/services/db.service.ts');
   const source = transformSync(fs.readFileSync(filename, 'utf8'), { loader: 'ts', format: 'cjs', target: 'node20' }).code;
   const mod = { exports: {} };
-  vm.runInNewContext(source, { module: mod, exports: mod.exports, console, Date, Map, AbortSignal,
+  vm.runInNewContext(source, { module: mod, exports: mod.exports, console, Date: DatabaseClock, Map, AbortSignal,
     require(name) { if (Object.hasOwn(mocks, name)) return mocks[name]; throw Error('Unexpected dependency: ' + name); },
   }, { filename });
   const history = await mod.exports.fetchHistoryFromSupabase();
@@ -186,13 +188,24 @@ async function main() {
   const revisedMeans = daily.getDailyRateAverages(daily.getRateHistory(revised, { code: 'USD', market: 'parallel' }));
   assert(revisedMeans[1].value < dailyMonth[1].value,
     'Manual corrections rebuild the daily mean from the preserved observations');
-  mod.exports.clearDbCache(); readFailure = true;
-  await assert.rejects(mod.exports.fetchHistoryFromSupabase(true), /Incomplete history read|archive read failed/);
+  mod.exports.clearDbCache(); readFailure = true; queries = 0;
+  await assert.rejects(mod.exports.fetchHistoryFromSupabase(true, true), /Incomplete history read/);
+  assert.equal(queries, 3, 'Raw history failure skips the archive reads');
   assert.equal(mod.exports.cachedHistory, null, 'Failed pages must not become a partial successful month');
+  readFailure = false;
+  for (let index = 0; index < 10; index++) {
+    await assert.rejects(mod.exports.fetchHistoryFromSupabase(true, true), /temporarily unavailable/);
+  }
+  assert.equal(queries, 3, 'Public history retries during cooldown do not touch the database');
+  const recovered = await mod.exports.fetchHistoryFromSupabase(true);
+  assert.equal(recovered.length, revised.length, 'Administrative rebuild can recover during the public cooldown');
+  mod.exports.clearDbCache(); readFailure = true;
+  await assert.rejects(mod.exports.fetchHistoryFromSupabase(true, true), /Incomplete history read/);
+  dbNow += 30000;
   readFailure = false; rows.parallel_rates = Array.from({ length: 10001 }, (_, i) => ({
     usd: 10, recorded_at: new Date(Date.parse('2026-10-01T00:00:00Z') + i * 60000).toISOString(), rates: { USD: 10 }
   }));
-  await assert.rejects(mod.exports.fetchHistoryFromSupabase(true), /safe read limit/);
+  await assert.rejects(mod.exports.fetchHistoryFromSupabase(true, true), /safe read limit/);
   console.log('PASS: complete paginated month, shared reads, daily means, raw highs, manual corrections, precision and fail-closed limits');
 }
 

@@ -27,13 +27,14 @@ async function main() {
   const state = { rates };
   const appConfig = { terms: [] };
   const reporting = { updateStats(id, price) { events.push(['stat', id, price]); } };
-  const events = [], external = [];
+  const events = [], external = [], syncSignals = [];
   let fail = true, parallelRow;
   const supabase = { from(table) {
     let inserted;
     const query = {
       insert(rows) { inserted = structuredClone(rows); return query; },
       select() { return query; }, order() { return query; }, limit() { return query; },
+      abortSignal(signal) { syncSignals.push(signal); return query; },
       then(resolve, reject) {
         return Promise.resolve().then(() => {
           if (!inserted) return { data: table === 'parallel_rates' ? [parallelRow] : [], error: null };
@@ -95,6 +96,9 @@ async function main() {
 
   parallelRow = { usd: 11.7, rates: {}, recorded_at: iso(manualTime + 1000), last_changed: { USD: iso(original) } };
   await service.loadLatestRatesFromSupabase();
+  assert.equal(syncSignals.length, 2);
+  assert(syncSignals[0] instanceof AbortSignal);
+  assert.equal(syncSignals[0], syncSignals[1], 'Both synchronization reads share one deadline');
   assert.equal(rates.parallel.USD, 11.8, 'New row time alone does not override the saved manual price');
   parallelRow = { ...parallelRow, recorded_at: iso(manualTime + 2000), last_changed: { USD: iso(manualTime + 1500) } };
   await service.loadLatestRatesFromSupabase();

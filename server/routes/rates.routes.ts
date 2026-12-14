@@ -19,7 +19,7 @@ router.get("/rates", async (req: express.Request, res: express.Response) => {
   try {
     res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=30');
     const force = req.query.refresh === 'true';
-    await initializeRatesFromDB(force);
+    await initializeRatesFromDB(force, true);
     if (res.headersSent || res.destroyed) return;
     res.json(obfuscateData(rates));
   } catch (err) {
@@ -225,7 +225,7 @@ router.get("/recent-changes", async (req: express.Request, res: express.Response
 router.get("/history", async (req: express.Request, res: express.Response) => {
   try {
     res.setHeader('Cache-Control', 'no-store');
-    const dbHistory = await fetchHistoryFromSupabase(true);
+    const dbHistory = await fetchHistoryFromSupabase(true, true);
     if (res.headersSent || res.destroyed) return;
     res.json(obfuscateData(dbHistory));
   } catch (err) {

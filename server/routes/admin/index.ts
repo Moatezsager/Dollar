@@ -1,5 +1,5 @@
 import express from 'express';
-import { requireAdmin } from '../../middleware/auth';
+import { requireAdmin, requireWorkerSecret } from '../../middleware/auth';
 import { DeviceLogEntry, Rates } from '../../types';
 
 // Admin Sub-routers
@@ -90,3 +90,23 @@ export function createAdminRouter(deps: AdminRouterDeps): express.Router {
 }
 
 export default createAdminRouter;
+
+/**
+ * Same visitor-data sections (messages, push, logs, analytics/report) for the
+ * Worker dashboard, guarded by the internal secret instead of the admin token.
+ * Data and sending stay in Web; Worker only displays and requests.
+ */
+export function createInternalAdminRouter(deps: AdminRouterDeps): express.Router {
+  const router = express.Router();
+  router.use(requireWorkerSecret);
+  router.use('/', pushRouter);
+  router.use('/', messagesRouter);
+  router.use('/', logsRouter);
+  router.use('/', createAdminSystemRouter({
+    io: deps.io,
+    getOnlineUsers: deps.getOnlineUsers,
+    apiStats: deps.apiStats,
+    getUserLogs: deps.getUserLogs,
+  }));
+  return router;
+}

@@ -27,7 +27,7 @@ import pushRouter, { handlePushSwRoute } from "./routes/push.routes";
 import trackingRouter, { handleTelegramPageRoute, handleTelegramBannerRoute } from "./routes/tracking.routes";
 import systemRouter from "./routes/system.routes";
 import facebookCardRouter from './routes/facebook-card.routes';
-import { createAdminRouter } from "./routes/admin.routes";
+import { createAdminRouter, createInternalAdminRouter } from "./routes/admin.routes";
 import { readWeeklyHarvest } from './services/weekly-harvest.service';
 import { renderWeeklyHarvestImage, renderWeeklyHarvestPreview } from './services/weekly-harvest-image.service';
 import { harvestSocialCaption, harvestWindow } from '../shared/weeklyHarvest';
@@ -68,7 +68,7 @@ export async function createApp(io: SocketIOServer) {
   app.use("/api/", apiLimiter);
 
   // Admin Routes
-  app.use('/api/admin', createAdminRouter({
+  const adminDeps = {
     io,
     getPublicApiLimiter: () => publicApiLimiter,
     getUserLogs: () => getUserLogs(),
@@ -78,7 +78,10 @@ export async function createApp(io: SocketIOServer) {
     broadcastRatesUpdate,
     broadcastConfigUpdate,
     broadcastUserLogs,
-  }));
+  };
+  app.use('/api/admin', createAdminRouter(adminDeps));
+  // Worker dashboard reads Web-local visitor data through this secret-guarded link.
+  app.use('/api/internal/admin', createInternalAdminRouter(adminDeps));
 
   // Modular API Routers
   app.use("/api", ratesRouter);

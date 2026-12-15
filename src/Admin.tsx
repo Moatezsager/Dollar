@@ -6,20 +6,17 @@ import { ThemeToggle } from './components/ui/ThemeToggle';
 import { useDialogAccessibility } from './hooks/useDialogAccessibility';
 import { AdminMessages } from "./components/AdminMessages";
 import { AdminDatabase } from "./components/AdminDatabase";
-import { AdminTelegram } from "./components/AdminTelegram";
 import { AdminAI } from "./components/AdminAI";
 import { AdminTracking } from "./components/AdminTracking";
-import { AdminConfig } from "./components/AdminConfig";
 import { AdminAPI } from "./components/AdminAPI";
 import { AdminLogs } from "./components/AdminLogs";
 import { AdminReport } from "./components/AdminReport";
 import { AdminTools } from "./components/AdminTools";
 import { AdminBroadcastLog } from "./components/AdminBroadcastLog";
 
-import { AdminWhatsApp } from "./components/AdminWhatsApp";
 import { AdminWeeklyHarvest } from "./components/AdminWeeklyHarvest";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
-import { Eye, EyeOff, Settings, Edit2, Save, Trash2, ShieldCheck, LogOut, X, Lock, Users, Cpu, History as HistoryIcon, AlertTriangle, Terminal, ArrowLeftRight, CheckCircle2, RefreshCw, Globe, Zap, Search, Clock, Building2, Coins, Send, TrendingUp, LayoutDashboard, Menu, BarChart3, Bell, Database, Code2, Mail, MessageSquare, Smartphone, Radio } from 'lucide-react';
+import { Eye, EyeOff, Edit2, Save, Trash2, ShieldCheck, LogOut, X, Lock, Users, Cpu, History as HistoryIcon, AlertTriangle, Terminal, ArrowLeftRight, CheckCircle2, RefreshCw, Globe, Zap, Search, Clock, Building2, Coins, Send, TrendingUp, LayoutDashboard, Menu, BarChart3, Bell, Database, Code2, Mail, Smartphone, Radio } from 'lucide-react';
 import { format, formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
 import { logErrorToServer } from "./utils/logger";
@@ -74,7 +71,7 @@ export default function Admin() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'bot' | 'push' | 'config' | 'cbl' | 'logs' | 'ai' | 'changes' | 'telegram' | 'whatsapp' | 'broadcast-log' | 'tools' | 'api' | 'database' | 'messages' | 'report' | 'tracking' | 'weekly-harvest'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'bot' | 'push' | 'cbl' | 'logs' | 'ai' | 'changes' | 'broadcast-log' | 'tools' | 'api' | 'database' | 'messages' | 'report' | 'tracking' | 'weekly-harvest'>('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const sidebarRef = useDialogAccessibility(isSidebarOpen, () => setIsSidebarOpen(false));
 
@@ -141,11 +138,9 @@ export default function Admin() {
       { id: 'changes', label: 'حركة الأسعار', icon: HistoryIcon },
       { id: 'database', label: 'سجل الأسعار', icon: Database },
       { id: 'weekly-harvest', label: 'حصاد الأسبوع', icon: BarChart3 },
-      { id: 'config', label: 'العملات والمصادر', icon: Settings },
     ] },
     { group: 'التكاملات', items: [
-      { id: 'telegram', label: 'النشر الاجتماعي', icon: Send },
-      { id: 'whatsapp', label: 'WhatsApp · Worker', icon: MessageSquare },
+      { id: 'worker', label: 'لوحة Worker (واتساب وتلغرام والمصادر)', icon: Send, href: 'https://lyd-index-worker.onrender.com/' },
       { id: 'broadcast-log', label: 'سجل النشر', icon: Radio },
       { id: 'ai', label: 'التحليل والاستخراج', icon: Zap },
       { id: 'api', label: 'واجهة API', icon: Code2 },
@@ -173,11 +168,17 @@ export default function Admin() {
           <div className="admin-nav-group" key={group.group}>
             <p>{group.group}</p>
             {items.map(item => (
+              'href' in item && item.href ? (
+                <a key={item.id} href={item.href} target="_blank" rel="noopener noreferrer" className="admin-nav-item">
+                  <item.icon size={19} aria-hidden="true" /><span>{item.label}</span>
+                </a>
+              ) : (
               <button key={item.id} type="button" aria-current={activeTab === item.id ? 'page' : undefined}
                 onClick={() => { setActiveTab(item.id as typeof activeTab); setIsSidebarOpen(false); }}
                 className="admin-nav-item">
                 <item.icon size={19} aria-hidden="true" /><span>{item.label}</span>
               </button>
+              )
             ))}
           </div>
         );
@@ -588,7 +589,6 @@ export default function Admin() {
             {activeTab === 'api' && <AdminAPI token={token} config={config} setConfig={setConfig} />}
           {activeTab === 'bot' && <AdminTelegramBot token={token} config={config} setConfig={setConfig} handleSave={handleSave} loading={loading} dirty={dirtyConfig} setError={setError} setSuccess={setSuccess} />}
           {activeTab === 'push' && <AdminNotifications token={token} />}
-          {activeTab === 'config' && <AdminConfig config={config} setConfig={setConfig} handleSave={handleSave} loading={loading} />}
           {activeTab === 'dashboard' && (
             <motion.div key="dashboard" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="admin-overview">
               <section className="admin-section">
@@ -752,10 +752,6 @@ export default function Admin() {
                     {activeTab === 'report' && <AdminReport token={token} />}
           {activeTab === 'logs' && <AdminLogs token={token} setError={setError} setSuccess={setSuccess} />}
           {activeTab === 'ai' && <AdminAI token={token} config={config} setError={setError} setSuccess={setSuccess} onSaved={() => { fetchStats().catch(() => {}); fetchRecentChanges().catch(() => {}); }} decodeData={decodeData} />}
-
-          {activeTab === 'telegram' && <AdminTelegram token={token} config={config} setConfig={setConfig} setError={setError} setSuccess={setSuccess} onSaved={saved => { setConfig(saved); setSavedConfig(JSON.stringify(saved)); }} />}
-
-          {activeTab === 'whatsapp' && <AdminWhatsApp token={token} fetchWithTimeout={fetchWithTimeout} setError={setError} setSuccess={setSuccess} />}
 
           {activeTab === 'broadcast-log' && <AdminBroadcastLog token={token} />}
 

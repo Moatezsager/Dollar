@@ -516,13 +516,15 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
           extractedDates,
           extractedDetails,
           unmatchedLines: detailed.unmatchedLines,
+          warnings: detailed.warnings,
           duplicateCount: detailed.duplicateCount
         });
       } else {
         res.json({
           success: false,
           message: "لم يتمكن النظام من استخراج أي أسعار من النص المدخل",
-          unmatchedLines: detailed.unmatchedLines
+          unmatchedLines: detailed.unmatchedLines,
+          warnings: detailed.warnings
         });
       }
     } catch (err: any) {

@@ -437,6 +437,7 @@ export interface DetailedExtractionResult {
   items: ExtractedRateItem[];
   unmatchedLines: string[];
   duplicateCount: number;
+  warnings: { line: string; code?: string; message: string }[];
 }
 
 const EXTRACTION_FALLBACK_TERMS: Record<string, { id: string; name: string; min: number; max: number; isInverse: boolean; flag: string }> = {
@@ -455,6 +456,10 @@ const SMART_LINE_RULES: SmartLineRule[] = [
   { id: 'GOLD_OUNCE_24', pattern: /(?:اوقي[ةه]|اونص[ةه])(?:\s*ذهب)?(?:\s*عيار)?\s*24(?:\s*وزن\s*\d+(?:[.,]\d+)?\s*(?:جرام|غرام|جم|ج)?)?|(?:اوقي[ةه]|اونص[ةه])\s*ذهب(?:\s*وزن\s*\d+(?:[.,]\d+)?\s*(?:جرام|غرام|جم|ج)?)?/i },
   { id: 'SILVER_BAR', pattern: /(?:سبائك|سبيك[ةه])\s*(?:ال)?فض[ةه](?:\s*\([^)\n]{1,40}\))?|فض[ةه]\s*(?:نادر|ترك[يى]ة?|سبائك|سبيك[ةه])/i },
   { id: 'SILVER_CAST_1000', pattern: /مسبوك\s*(?:ال)?فض[ةه](?:\s*(?:عيار\s*)?1000)?|فض[ةه]\s*مسبوك(?:\s*(?:عيار\s*)?1000)?|فض[ةه]\s*(?:عيار\s*)?1000/i },
+  { id: 'GOLD_CAST_24', pattern: /(?:ذهب|دهب)\s*(?:عيار\s*)?24|عيار\s*24|سبي[كق][ةه]\s*(?:ذهب\s*)?24|ذهب\s*(?:نقي|خالص)/i, exclude: /اوقي|اونص|مسبوك|خارجي|كسر/ },
+  { id: 'GOLD_SCRAP_21', pattern: /(?:ذهب|دهب)\s*(?:عيار\s*)?21|عيار\s*21/i, exclude: /مسبوك|خارجي|كسر/ },
+  { id: 'GOLD_SCRAP_18', pattern: /(?:ذهب|دهب)\s*(?:عيار\s*)?18|عيار\s*18/i, exclude: /مسبوك|خارجي|كسر/ },
+  { id: 'GOLD_CAST_18', pattern: /سبي[كق][ةه]\s*(?:ذهب\s*)?18/i },
   { id: 'GOLD_LIRA_14G', pattern: /لير[ةه]\s*(?:ذهب\s*)?14(?:\s*(?:جرام|غرام|جم|ج))?/i },
   { id: 'GOLD_LIRA_8G', pattern: /لير[ةه]\s*(?:ذهب\s*)?8(?:\s*(?:جرام|غرام|جم|ج))?/i },
   { id: 'GOLD_MUJARA_14G', pattern: /مجار[ةه]\s*(?:ذهب\s*)?14(?:\s*(?:جرام|غرام|جم|ج))?|مجار[ةه]\s*ذهب/i },
@@ -621,6 +626,7 @@ export function extractRatesDetailedFromText(
 
   const results: ExtractedRateItem[] = [];
   const unmatchedLines: string[] = [];
+  const warnings: DetailedExtractionResult['warnings'] = [];
   let duplicateCount = 0;
   const foundCodes = new Set<string>();
 
@@ -757,6 +763,9 @@ export function extractRatesDetailedFromText(
               matchedThisSegment = true;
               break;
             }
+            warnings.push({ line: segment, code: term.id, message: `قيمة خارج النطاق المعقول لصنف ${term.name} (${term.min} - ${term.max})، لم تُحفظ` });
+            matchedThisSegment = true;
+            break;
           }
         }
 
@@ -811,7 +820,7 @@ export function extractRatesDetailedFromText(
         }
 
         // Track non-header lines that look like rate lines but could not be matched
-        if (!matchedThisSegment && /\d/.test(segment) && !/^\d{4}[-/]\d{2}[-/]\d{2}/.test(segment) && !/^\d{1,2}:\d{2}/.test(segment)) {
+        if (!matchedThisSegment && segment.length > 2 && /[\d\u0600-\u06FF]/.test(segment) && !/^\d{4}[-/]\d{2}[-/]\d{2}/.test(segment) && !/^\d{1,2}:\d{2}/.test(segment)) {
           unmatchedLines.push(segment);
         }
       }
@@ -876,7 +885,8 @@ export function extractRatesDetailedFromText(
   return {
     items: results,
     unmatchedLines,
-    duplicateCount
+    duplicateCount,
+    warnings
   };
 }
 

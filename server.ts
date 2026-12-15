@@ -17,6 +17,7 @@ import {
 import { loadConfigFromSupabase } from "./server/config";
 import { loadRecentBroadcastTimestamps } from "./server/services/social.service";
 import { rates } from "./server/state";
+import { getWorkerServerUrl } from "./server/services/worker-url";
 
 // ─── Environment Validation on Bootstrap ───
 if (process.env.NODE_ENV === "production") {
@@ -38,8 +39,8 @@ if (process.env.NODE_ENV === "production") {
     }
   }
 
-  if (!process.env.WORKER_URL) {
-    console.warn(`⚠️ [CONFIG NOTICE] 'WORKER_URL' is not set. Admin refresh buttons and real-time Worker notifications will not work.`);
+  if (!getWorkerServerUrl()) {
+    console.warn(`⚠️ [CONFIG NOTICE] 'WORKER_SERVER_URL' (or legacy 'WORKER_URL') is not set. Worker jobs, publishing and mutual health checks will not work.`);
   }
 }
 

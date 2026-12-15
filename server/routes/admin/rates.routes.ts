@@ -1,6 +1,6 @@
 import express from 'express';
 import { rates } from '../../state';
-import { appConfig, getAdminSafeConfig, saveConfigToSupabase } from '../../config';
+import { appConfig, saveConfigToSupabase } from '../../config';
 import { PriceChangeLog, Rates } from '../../types';
 import { 
   extractRatesFromText,
@@ -366,8 +366,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         await saveConfigToSupabase(appConfig);
         const io = getIO();
         if (io) {
-          io.to('admin').emit('config_update', { config: getAdminSafeConfig() });
-          io.except('admin').emit('config_update', { config: { terms: appConfig.terms } });
+          io.emit('config_update', { config: { terms: appConfig.terms } });
         }
       }
 
@@ -635,8 +634,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         await saveConfigToSupabase(appConfig);
         const io = getIO();
         if (io) {
-          io.to('admin').emit('config_update', { config: getAdminSafeConfig() });
-          io.except('admin').emit('config_update', { config: { terms: appConfig.terms } });
+          io.emit('config_update', { config: { terms: appConfig.terms } });
         }
       }
 

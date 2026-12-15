@@ -27,7 +27,7 @@ import pushRouter, { handlePushSwRoute } from "./routes/push.routes";
 import trackingRouter, { handleTelegramPageRoute, handleTelegramBannerRoute } from "./routes/tracking.routes";
 import systemRouter from "./routes/system.routes";
 import facebookCardRouter from './routes/facebook-card.routes';
-import { createAdminRouter, createInternalAdminRouter } from "./routes/admin.routes";
+import { createInternalAdminRouter } from "./routes/admin.routes";
 import { readWeeklyHarvest } from './services/weekly-harvest.service';
 import { renderWeeklyHarvestImage, renderWeeklyHarvestPreview } from './services/weekly-harvest-image.service';
 import { harvestSocialCaption, harvestWindow } from '../shared/weeklyHarvest';
@@ -67,7 +67,11 @@ export async function createApp(io: SocketIOServer) {
   // Global API Rate Limiter
   app.use("/api/", apiLimiter);
 
-  // Admin Routes
+  // Administration moved to the Worker dashboard; old bookmarks land there.
+  app.get(['/admin', '/admin/', '/admin-panel-secure', '/admin-panel-secure/', '/setup-device-auth-8899'],
+    (_req, res) => res.redirect(302, 'https://lyd-index-worker.onrender.com/'));
+
+  // Internal admin link for the Worker dashboard (secret-guarded, see below).
   const adminDeps = {
     io,
     getPublicApiLimiter: () => publicApiLimiter,
@@ -79,7 +83,6 @@ export async function createApp(io: SocketIOServer) {
     broadcastConfigUpdate,
     broadcastUserLogs,
   };
-  app.use('/api/admin', createAdminRouter(adminDeps));
   // Worker dashboard reads Web-local visitor data through this secret-guarded link.
   app.use('/api/internal/admin', createInternalAdminRouter(adminDeps));
 

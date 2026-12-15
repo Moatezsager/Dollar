@@ -104,7 +104,7 @@ async function main() {
     assert.equal(web.safeNotificationUrl('/#rates-section', 'https://app.test'),'https://app.test/#rates-section');
     assert(web.validPushSubscription(sub('safe')));
     const timeouts=[];
-    for (const requestPath of ['/api/rates', '/api/push/subscribe', '/api/admin/push/test']) {
+    for (const requestPath of ['/api/rates', '/api/push/subscribe', '/api/internal/admin/push/test']) {
       web.timeoutMiddleware({path:requestPath},{setTimeout:limit=>timeouts.push(limit)},()=>{});
     }
     assert.deepEqual(timeouts,[5000,15000,15000],'Push network budget must fit inside the HTTP timeout; other APIs stay unchanged');
@@ -173,13 +173,13 @@ async function main() {
     console.log('PASS: manual duplicate/cooldown/daily limits and single-device test');
 
     const app=express();app.use(express.json());app.use('/api',web.pushRouter);
-    web.setAdminToken('fixture-admin');app.use('/api/admin',web.requireAdmin,web.adminPushRouter);
+    process.env.WORKER_INTERNAL_SECRET='fixture-internal';app.use('/api/internal/admin',web.requireWorkerSecret,web.adminPushRouter);
     server=http.createServer(app);await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
     const base='http://127.0.0.1:'+server.address().port;
-    const post=(url,data,token)=>fetch(base+url,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(data)});
-    assert.equal((await fetch(base+'/api/admin/push/status')).status,401);
-    assert.equal((await post('/api/admin/push/send',{title:'x',body:'x'})).status,401);
-    assert.equal((await post('/api/admin/push/test',{title:'x',body:'x',url:'https://evil.test'},'fixture-admin')).status,400);
+    const post=(url,data,secret)=>fetch(base+url,{method:'POST',headers:{'Content-Type':'application/json',...(secret?{'x-worker-secret':secret}:{})},body:JSON.stringify(data)});
+    assert.equal((await fetch(base+'/api/internal/admin/push/status')).status,401);
+    assert.equal((await post('/api/internal/admin/push/send',{title:'x',body:'x'})).status,401);
+    assert.equal((await post('/api/internal/admin/push/test',{title:'x',body:'x',url:'https://evil.test'},'fixture-internal')).status,400);
     assert.equal((await post('/api/push/subscribe',{subscription:{...sub('x'),endpoint:'https://127.0.0.1/internal'}})).status,400);
     remoteFailure=true;
     assert.equal((await post('/api/push/subscribe',{subscription:sub('persist')})).status,503);
@@ -192,10 +192,10 @@ async function main() {
     assert.equal((await post('/api/push/unsubscribe',{subscription:sub('persist')})).status,200);
     assert(!db.prepare('SELECT * FROM push_subscriptions WHERE endpoint=?').get(sub('persist').endpoint));
     const previousSends=sends.length;
-    assert.equal((await post('/api/admin/push/test',{title:'اختبار',body:'جهاز واحد',subscription:sub('api-test')},'fixture-admin')).status,200);
+    assert.equal((await post('/api/internal/admin/push/test',{title:'اختبار',body:'جهاز واحد',subscription:sub('api-test')},'fixture-internal')).status,200);
     assert.equal(sends.length,previousSends+1);
     assert.equal(sends.at(-1).subscription.endpoint,sub('api-test').endpoint);
-    console.log('PASS: admin authorization, safe destinations, persistence failures and unsubscribe capability');
+    console.log('PASS: internal-door authorization, safe destinations, persistence failures and unsubscribe capability');
 
     const saved=JSON.parse(db.prepare('SELECT value FROM server_config WHERE key=?').get('web_notification_state').value);
     saved.history[0].status='sending';

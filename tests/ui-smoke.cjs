@@ -372,30 +372,11 @@ async function main() {
       assert.equal(errors.length, 0, errors.join('\n'));
       console.log(`PASS ${width}x${height}: layout, navigation, keyboard dialogs, search, empty data`);
       if (width === 320 || width === 1440 || width === 1920) {
+        await page.route('https://lyd-index-worker.onrender.com/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Worker</title>' }));
         await page.goto(new URL('/admin-panel-secure', page.url()).href);
-        await page.getByLabel('كلمة مرور الإدارة', { exact: true }).waitFor();
-        await page.getByRole('button', { name: 'الوضع الفاتح', exact: true }).click();
-        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Admin login overflow');
-        await page.screenshot({ path: path.join(output, `admin-login-${width}.png`) });
-        await page.route('**/api/admin/config', route => route.fulfill({ json: { terms: [], channels: [], adjustments: {}, calculationRules: [] } }));
-        await page.route('**/api/admin/stats', route => route.fulfill({ json: { serverStartTime: now, memoryUsage: { heapUsed: 100, heapTotal: 200 } } }));
-        await page.route('**/api/recent-changes', route => route.fulfill({ json: [] }));
-        await page.addInitScript(() => localStorage.setItem('adminToken', 'ui-fixture-only'));
-        await page.reload();
-        await page.getByRole('button', { name: 'حفظ التغييرات', exact: true }).waitFor();
-        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Admin dashboard overflow');
-        if (width < 1024) {
-          await page.getByRole('button', { name: 'فتح قائمة الإدارة', exact: true }).click();
-          const adminMenu = page.getByRole('dialog', { name: 'قائمة الإدارة' });
-          await page.waitForTimeout(100);
-          assert(await adminMenu.evaluate(element => element.contains(document.activeElement)), 'Admin menu focus');
-          await page.keyboard.press('Escape');
-          await adminMenu.waitFor({ state: 'hidden' });
-        }
-        assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
-        await page.screenshot({ path: path.join(output, `admin-dashboard-${width}.png`) });
+        await page.waitForURL('https://lyd-index-worker.onrender.com/');
         assert.equal(errors.length, 0, errors.join('\n'));
-        console.log(`PASS admin ${width}: login, dashboard, theme, menu`);
+        console.log(`PASS admin ${width}: old admin path redirects to Worker dashboard`);
       }
       await context.close();
     }

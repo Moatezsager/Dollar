@@ -43,7 +43,8 @@ async function main() {
   app.use(['/api/public/rates', '/api/premium/rates'], api.developerApiHeaders);
   app.use(api.ipBanMiddleware, api.userAgentMiddleware);
   app.use('/api', api.apiLimiter);
-  app.use('/api/admin', api.requireAdmin, api.createAdminConfigRouter({ apiStats: api.apiStats }));
+  process.env.WORKER_INTERNAL_SECRET = 'fixture-internal-secret';
+  app.use('/api/internal/admin', api.requireWorkerSecret, api.createAdminConfigRouter({ apiStats: api.apiStats }));
   app.use('/api', api.routes);
   const server = http.createServer(app);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -94,8 +95,8 @@ async function main() {
     f.config.apiConfig.enabled = false;
     assert.equal((await get()).status, 503);
     f.config.apiConfig.enabled = true;
-    const admin = body => fetch(base + '/api/admin/api-config', { method: 'POST', headers: { ...headers, Authorization: 'Bearer ' + api.getAdminToken() }, body: JSON.stringify(body) });
-    assert.equal((await fetch(base + '/api/admin/api-stats', { headers })).status, 401);
+    const admin = body => fetch(base + '/api/internal/admin/api-config', { method: 'POST', headers: { ...headers, 'x-worker-secret': 'fixture-internal-secret' }, body: JSON.stringify(body) });
+    assert.equal((await fetch(base + '/api/internal/admin/api-stats', { headers })).status, 401);
     for (const body of [{}, { enabled: 'true', rateLimitWindowMs: 60000, rateLimitMaxRequests: 20 },
       { enabled: true, rateLimitWindowMs: 0, rateLimitMaxRequests: 20 },
       { enabled: true, rateLimitWindowMs: 60000, rateLimitMaxRequests: 6 },

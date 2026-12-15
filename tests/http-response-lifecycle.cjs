@@ -19,7 +19,7 @@ async function main() {
     work: async name => { run.work.push(name); run.ready.resolve(); await run.release.promise; if (run.fail) throw Error('isolated upstream failure'); },
   };
   const mocks = {
-    config: 'export const appConfig = globalThis.__httpLifecycle.config;',
+    config: 'export const appConfig = globalThis.__httpLifecycle.config; export const saveConfigToSupabase = async () => true; export const getAdminSafeConfig = () => ({ ...appConfig });',
     state: 'export const rates = globalThis.__httpLifecycle.rates; export const history = []; export const serverStartTime = new Date();',
     db: `export const db = {}; export const supabaseAnonKey = 'fixture'; export const supabase = {from: () => {
       const q = {select:()=>q,order:()=>q,limit:()=>q,then:(resolve,reject)=>globalThis.__httpLifecycle.work('recent').then(()=>({data:[],error:null})).then(resolve,reject)}; return q;
@@ -45,7 +45,6 @@ async function main() {
     export * from './server/middleware/auth'; export {timeoutMiddleware} from './server/middleware/security';
     export {default as ratesRouter} from './server/routes/rates.routes';
     export {default as telegramRouter} from './server/routes/admin/telegram.routes';
-    export {default as whatsappRouter} from './server/routes/admin/whatsapp.routes';
     export {default as systemRouter} from './server/routes/system.routes';
     export {createAdminSystemRouter} from './server/routes/admin/system.routes';
   `, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', packages: 'external', write: false,
@@ -68,7 +67,7 @@ async function main() {
     next();
   });
   // Observe the real handlers' rejected promises instead of allowing an unhandled process error in the fixture.
-  for (const router of [web.ratesRouter, web.telegramRouter, web.whatsappRouter, web.systemRouter, adminSystemRouter]) {
+  for (const router of [web.ratesRouter, web.telegramRouter, web.systemRouter, adminSystemRouter]) {
     for (const layer of router.stack) for (const route of layer.route?.stack || []) {
       const handle = route.handle;
       route.handle = (req, res, next) => {
@@ -81,7 +80,7 @@ async function main() {
     }
   }
   app.use(web.timeoutMiddleware);
-  app.use('/api/admin', web.requireAdmin, web.telegramRouter, web.whatsappRouter, adminSystemRouter);
+  app.use('/api/internal/admin', web.requireWorkerSecret, web.telegramRouter, adminSystemRouter);
   app.use('/api', web.ratesRouter, web.systemRouter);
   const server = http.createServer(app);
   const realFetch = global.fetch, realWarn = console.warn, realError = console.error;
@@ -91,28 +90,24 @@ async function main() {
   console.warn = (...args) => run.warnings.push(args);
   console.error = (...args) => run.errors.push(args);
   global.fetch = async url => {
-    assert(/^(https:\/\/api\.telegram\.org\/botisolated-fixture\/|https:\/\/worker\.invalid\/api\/whatsapp\/)/.test(String(url)), 'External request blocked');
+    assert(/^https:\/\/api\.telegram\.org\/botisolated-fixture\//.test(String(url)), 'External request blocked');
     await fixture.work('fetch');
     return new Response(JSON.stringify({ ok: true, result: { id: 1 }, success: true }), { status: 200 });
   };
   const png = Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), Buffer.alloc(16)]).toString('base64');
   const endpoints = [
-    ['GET', '/api/admin/weekly-harvest/data'],
+    ['GET', '/api/internal/admin/weekly-harvest/data'],
     ['GET', '/api/rates?refresh=true'], ['GET', '/api/history'], ['GET', '/api/recent-changes'],
     ['GET', '/api/premium/rates'], ['POST', '/api/logs/error', { message: 'isolated fixture' }],
-    ['GET', '/api/admin/telegram/bot-status?detectChatId=true'],
-    ['POST', '/api/admin/telegram/test-contact'], ['POST', '/api/admin/telegram/test-error-alert'],
-    ['POST', '/api/admin/telegram/official-broadcast'], ['POST', '/api/admin/telegram/test-broadcast'],
-    ['POST', '/api/admin/facebook/test-broadcast'],
-    ['POST', '/api/admin/weekly-harvest/send-telegram', { destination: 'me', caption: 'fixture', imageBase64: 'data:image/png;base64,' + png }],
-    ['GET', '/api/admin/whatsapp/status'], ['GET', '/api/admin/whatsapp/qr'],
-    ['POST', '/api/admin/whatsapp/init'], ['POST', '/api/admin/whatsapp/disconnect'],
-    ['POST', '/api/admin/whatsapp/toggle-auto', { enabled: true }],
-    ['POST', '/api/telegram/send-message', { channel: 'fixture', message: 'fixture' }],
+    ['GET', '/api/internal/admin/telegram/bot-status?detectChatId=true'],
+    ['POST', '/api/internal/admin/telegram/test-contact'], ['POST', '/api/internal/admin/telegram/test-error-alert'],
+    ['POST', '/api/internal/admin/telegram/official-broadcast'], ['POST', '/api/internal/admin/telegram/test-broadcast'],
+    ['POST', '/api/internal/admin/facebook/test-broadcast'],
+    ['POST', '/api/internal/admin/weekly-harvest/send-telegram', { destination: 'me', caption: 'fixture', imageBase64: 'data:image/png;base64,' + png }],
   ];
   try {
     for (const [requestPath, query, expected] of [['/api/rates', {}, 5000], ['/api/history', {}, 15000],
-      ['/api/push/subscribe', {}, 15000], ['/api/admin/cleanup', {}, 15000],
+      ['/api/push/subscribe', {}, 15000], ['/api/internal/admin/cleanup', {}, 15000], ['/api/internal/admin/telegram/test-contact', {}, 45000],
       ['/api/internal/notify-rates-updated', {wait:'true'}, 20000], ['/api/internal/notify-rates-updated', {}, 5000]]) {
       let limit;
       web.timeoutMiddleware({path:requestPath,query}, {setTimeout:value=>{limit=value;}}, ()=>{});
@@ -121,9 +116,8 @@ async function main() {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     for (const [method, url, body] of endpoints) for (const mode of ['success', 'failure', 'timeout', 'timeout-failure', 'disconnect']) {
       run = { ready: deferred(), release: deferred(), closed: deferred(), pending: [], rejections: [], warnings: [], errors: [], work: [], lateWrites: 0, fail: mode.includes('failure') };
-      const token = url.includes('/premium/') ? 'fixture-only' : web.getAdminToken();
       const request = http.request({ host: '127.0.0.1', port: server.address().port, path: url, method,
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'User-Agent': 'Dollar-HTTP-Fixture/1.0' } });
+        headers: { Authorization: 'Bearer fixture-only', 'x-worker-secret': 'fixture-only', 'Content-Type': 'application/json', 'User-Agent': 'Dollar-HTTP-Fixture/1.0' } });
       request.setTimeout(2000, () => request.destroy(Error('Isolated HTTP fixture stalled')));
       const reply = new Promise((resolve, reject) => {
         request.on('response', response => { response.resume(); response.on('end', () => resolve(response)); });
@@ -131,7 +125,7 @@ async function main() {
       });
       request.end(body && JSON.stringify(body));
       await Promise.race([run.ready.promise, reply.then(() => { throw Error('Route returned before reaching its isolated dependency: ' + url); })]);
-      assert.equal(run.limit, url.includes('/history') ? 15000 : 5000, 'Existing HTTP budgets remain unchanged');
+      assert.equal(run.limit, url.includes('/history') ? 15000 : /^\/api\/internal\/admin\/(?:telegram\/|weekly-harvest\/)/.test(url) ? 45000 : 5000, 'Existing HTTP budgets remain unchanged');
       if (mode.startsWith('timeout')) { run.timeout(); await reply; }
       if (mode === 'disconnect') { request.destroy(); await run.closed.promise; }
       run.release.resolve();

@@ -92,9 +92,7 @@ async function main() {
     await pause(30); return socket;
   }
   try {
-    const admin = await client('admin-device', { auth: { token: 'fixture-admin' } });
-    const privateLogs = [], publicLogs = [];
-    admin.on('user_logs', data => privateLogs.push(data));
+    const publicLogs = [];
     const one = await client('device-one'); one.on('user_logs', data => publicLogs.push(data));
     await client('device-two');
     assert.equal(state.logs.length, 2, 'Separate devices sharing an IP/UA remain separate');
@@ -110,8 +108,8 @@ async function main() {
     state.config.enableUserTracking = true;
     await client('invalid-model', { model: '<img src=x onerror=alert(1)>' });
     assert.equal(state.logs[0].deviceModel, '');
-    assert.equal(publicLogs.length, 0); assert(privateLogs.length > 0);
-    console.log('PASS real Socket.IO: admin-only details, DNT/GPC/config opt-out, live rates, same-IP devices, multiple tabs, validated model');
+    assert.equal(publicLogs.length, 0, 'No admin room: visitor logs are never broadcast');
+    console.log('PASS real Socket.IO: no log broadcast, DNT/GPC/config opt-out, live rates, same-IP devices, multiple tabs, validated model');
   } finally { clients.forEach(s => s.disconnect()); await new Promise(resolve => io.close(resolve)); delete global.__visitorFixture; }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

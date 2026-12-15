@@ -23,7 +23,6 @@ async function loadIsolatedWeb() {
       export * from './server/socket/socket.service';
       export * from './server/services/alert.service';
       export * from './server/routes/admin/system.routes';
-      export { default as authRouter } from './server/routes/admin/auth.routes';
       export { createAdminConfigRouter } from './server/routes/admin/config.routes';
       export { TelegramManager } from './telegramClient';
       export { default as telegramRouter } from './server/routes/admin/telegram.routes';
@@ -153,12 +152,12 @@ async function main() {
     console.log('PASS: important alerts, cooldown, failed-send retry, redaction and private bot delivery');
 
     global.fetch = realFetch;
+    process.env.WORKER_INTERNAL_SECRET = 'fixture-internal-secret';
     const app = express();
     app.use(express.json());
-    app.use('/api/admin', web.authRouter);
-    app.use('/api/admin', web.telegramRouter);
+    app.use('/api/internal/admin', web.requireWorkerSecret, web.telegramRouter);
     const apiStats = {public:{totalRequests:0},premium:{totalRequests:0},bannedIPsCount:0};
-    app.use('/api/admin', web.createAdminConfigRouter({
+    app.use('/api/internal/admin', web.requireWorkerSecret, web.createAdminConfigRouter({
       apiStats,
       getUserLogs: () => [],
       clearUserLogs: () => {},
@@ -166,28 +165,30 @@ async function main() {
       broadcastConfigUpdate: () => {},
       broadcastUserLogs: () => {},
     }));
-    app.use('/api/admin', web.createAdminSystemRouter({getOnlineUsers:()=>2,getUserLogs:()=>[],apiStats}));
+    app.use('/api/internal/admin', web.requireWorkerSecret, web.createAdminSystemRouter({getOnlineUsers:()=>2,getUserLogs:()=>[],apiStats}));
     server = http.createServer(app);
     io = web.initSocketIO(server);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const base = `http://127.0.0.1:${server.address().port}`;
-    const configResponse = await fetch(base + '/api/admin/config');
+    assert.equal((await fetch(base + '/api/internal/admin/config')).status, 401, 'Internal door rejects missing secret');
+    const secretHeaders = { 'x-worker-secret': 'fixture-internal-secret' };
+    const configResponse = await fetch(base + '/api/internal/admin/config', { headers: secretHeaders });
     const configBody = await configResponse.json();
     assert.equal(configResponse.status, 200);
     for (const secretField of ['telegramApiHash', 'telegramSessionString', 'telegramBotToken', 'facebookAccessToken', 'whatsappAuth']) {
       assert.equal(Object.hasOwn(configBody, secretField), false, `HTTP config must not expose ${secretField}`);
     }
     for (const step of ['send-code', 'verify-code']) {
-      const disabled = await fetch(base + '/api/admin/telegram/' + step, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+      const disabled = await fetch(base + '/api/internal/admin/telegram/' + step, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...secretHeaders }, body: '{}'
       });
       assert.equal(disabled.status, 409, 'Personal account login must be performed in Worker only');
     }
-    const stats = await (await fetch(base+'/api/admin/stats')).json();
+    const stats = await (await fetch(base+'/api/internal/admin/stats', { headers: secretHeaders })).json();
     assert.equal(stats.scope, 'web');
     assert.equal(stats.dbConnected, true);
     assert.equal(stats.lastRateUpdate, __adminTest.rates.lastUpdated);
-    const report = await (await fetch(base+'/api/admin/system-report')).json();
+    const report = await (await fetch(base+'/api/internal/admin/system-report', { headers: secretHeaders })).json();
     assert.equal(report.scope, 'web');
     assert.equal(report.overall_health.score, null);
     assert.equal(report.whatsapp_status.status, 'unknown');
@@ -195,53 +196,33 @@ async function main() {
     assert.equal(countQueries, 4, 'Dashboard and report reuse one expensive count snapshot');
     databaseFailure = true;
     Date.now = () => realNow() + 61000;
-    const failedStats = await (await fetch(base+'/api/admin/stats')).json();
+    const failedStats = await (await fetch(base+'/api/internal/admin/stats', { headers: secretHeaders })).json();
     assert.equal(failedStats.dbConnected, false);
     assert.equal(failedStats.dbStats.parallelRatesCount, null);
     Date.now = realNow;
     console.log('PASS: Web stats/report without Worker globals, honest unknowns and bounded count queries');
 
-    web.setAdminToken('fixture-admin-token');
-    const publicClient = connectSocket(base, {autoConnect:false,transports:['websocket'],query:{role:'admin'},auth:{isAdmin:true}});
-    const adminClient = connectSocket(base, {autoConnect:false,transports:['websocket'],auth:{token:'fixture-admin-token'}});
-    sockets.push(publicClient, adminClient);
-    const publicConfig = [], adminConfig = [], publicLogs = [], adminLogs = [], prices = [];
+    const publicClient = connectSocket(base, {autoConnect:false,transports:['websocket'],query:{role:'admin'},auth:{isAdmin:true,token:'anything'}});
+    sockets.push(publicClient);
+    const publicConfig = [], publicLogs = [], prices = [];
     publicClient.on('config_update', data=>publicConfig.push(data));
-    adminClient.on('config_update', data=>adminConfig.push(data));
     publicClient.on('user_logs', data=>publicLogs.push(data));
-    adminClient.on('user_logs', data=>adminLogs.push(data));
     publicClient.on('rates_update', data=>prices.push(data));
-    await Promise.all(sockets.map(socket=>new Promise((resolve,reject)=>{
-      socket.once('connect',resolve);socket.once('connect_error',reject);socket.connect();
-    })));
+    await new Promise((resolve,reject)=>{
+      publicClient.once('connect',resolve);publicClient.once('connect_error',reject);publicClient.connect();
+    });
     publicClient.emit('join_admin');
     await pause(50);
     web.broadcastConfigUpdate();
     web.broadcastUserLogs();
     await pause(50);
-    assert.deepEqual(Object.keys(publicConfig.at(-1).config), ['terms']);
-    assert.equal(adminConfig.at(-1).config.telegramBotToken, undefined, 'Admin socket config must not expose bot tokens');
-    assert.equal(publicLogs.length, 0, 'Client admin flags cannot expose visitor logs');
-    assert.equal(adminLogs.length, 1);
+    assert.deepEqual(Object.keys(publicConfig.at(-1).config), ['terms'], 'Public sockets only receive terms');
+    assert.equal(publicLogs.length, 0, 'No admin room: visitor logs never broadcast');
     assert(prices.length > 0, 'Public live prices still receive a connection snapshot');
     web.broadcastRatesUpdate({...__adminTest.rates, parallel:{USD:9.8}});
     await pause(30);
     assert.equal(prices.at(-1).rates.parallel.USD, 9.8);
-    Date.now = () => realNow() + 25*60*60*1000;
-    const previousLogCount = adminLogs.length;
-    web.broadcastUserLogs();
-    await pause(30);
-    assert.equal(adminLogs.length, previousLogCount, 'Expired admin connections cannot receive private events');
-    const loginResponse = await fetch(base+'/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:'fixture-password'})});
-    assert.equal(loginResponse.status,200);
-    const renewedLogin = await loginResponse.json();
-    assert(renewedLogin.success && renewedLogin.token !== 'fixture-admin-token');
-    assert(web.isAdminTokenValid(renewedLogin.token),'Login must renew an expired token');
-    Date.now = realNow;
-    const invalid = connectSocket(base,{autoConnect:false,transports:['websocket'],auth:{token:'wrong'},reconnection:false});
-    sockets.push(invalid);
-    assert.equal(await new Promise(resolve=>{invalid.once('connect_error',err=>resolve(err.message));invalid.connect();}), 'ADMIN_UNAUTHORIZED');
-    console.log('PASS: Socket.IO authorization, expiry, public config filtering and unchanged live prices');
+    console.log('PASS: no admin socket room, public config filtering and unchanged live prices');
   } finally {
     Date.now = realNow;
     global.fetch = realFetch;

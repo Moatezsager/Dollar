@@ -33,26 +33,14 @@ async function main() {
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
-      let publicRequests = 0, saveRequests = [], saveFailure = false;
-      let settings = { enabled: true, rateLimitWindowMs: 60000, rateLimitMaxRequests: 5 };
+      let publicRequests = 0;
       await page.route('**/api/**', async route => {
         const url = new URL(route.request().url());
         if (url.pathname === '/api/public/rates') {
           publicRequests++;
           return route.fulfill({ json: { success: true, stale: false, data: {USD:9.88,EUR:10.91}, lastUpdated:new Date().toISOString() } });
         }
-        assert.equal(route.request().headers().authorization, 'Bearer fixture');
-        if (url.pathname === '/api/admin/api-config') {
-          saveRequests.push(route.request().postDataJSON());
-          if (saveFailure) return route.fulfill({ status: 503, json: { error: 'تعذر الحفظ التجريبي' } });
-          settings = saveRequests.at(-1);
-          return route.fulfill({ json: { success: true, persisted: true, config: settings } });
-        }
-        return route.fulfill({ json: { config: settings, since: new Date().toISOString(), premiumConfigured: false,
-          public: { totalRequests: 2, successfulRequests: 1, failedRequests: 1, recentRequests: [
-            { timestamp: new Date().toISOString(), status:200, responseTime:2, ip:'2001:db8:1234:5678:1234:5678:1234:5678' },
-            { timestamp: new Date().toISOString(), status:429, responseTime:1, ip:'127.0.0.1' }
-          ] } } });
+        return route.fulfill({ status: 404, json: { error: 'unexpected' } });
       });
       await page.goto(base + '/__api-test');
       await page.getByRole('heading', { name: 'بوابة المطورين', exact: true }).waitFor();

@@ -1,7 +1,6 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
-import Admin from './Admin.tsx';
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import { safeStorage } from './utils/storage.ts';
 import './index.css';
@@ -59,12 +58,11 @@ try {
 }
 
 const path = window.location.pathname;
-const isAdminPage = ['/admin', '/admin/', '/admin-panel-secure', '/admin-panel-secure/'].includes(path);
-
-if (path === '/setup-device-auth-8899') {
-  // Keep old bookmarks working without granting client-side device authorization.
+if (['/admin', '/admin/', '/admin-panel-secure', '/admin-panel-secure/', '/setup-device-auth-8899'].includes(path)) {
+  // Administration lives in the Worker dashboard; old bookmarks land there.
   safeStorage.removeItem('admin_device_token');
-  window.location.replace('/admin');
+  safeStorage.removeItem('adminToken');
+  window.location.replace('https://lyd-index-worker.onrender.com/');
 }
 
 const rootEl = document.getElementById('root');
@@ -73,7 +71,7 @@ if (rootEl) {
     createRoot(rootEl).render(
       <StrictMode>
         <ErrorBoundary>
-          {isAdminPage ? <Admin /> : <App />}
+          <App />
         </ErrorBoundary>
       </StrictMode>,
     );

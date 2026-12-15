@@ -1,13 +1,12 @@
 import { Server as SocketIOServer } from 'socket.io';
 import { Server as HttpServer } from 'http';
-import { appConfig, getAdminSafeConfig } from '../config';
+import { appConfig } from '../config';
 import { userLogs } from '../services/maintenance.service';
 import { getAppBuildSignature, serverStartTime } from '../utils/version';
 import { obfuscateData } from '../utils/helpers';
 import { DeviceLogEntry, Rates } from '../types';
 import { describeVisitor, locateVisitor, visitorIp } from '../services/visitor-details.service';
 import { rates } from '../state';
-import { isAdminTokenValid } from '../middleware/auth';
 import { queueRatePush } from '../services/push.service';
 
 let ioInstance: SocketIOServer | null = null;
@@ -57,32 +56,14 @@ export function broadcastOnlineCount(immediate: boolean = false) {
 }
 
 /**
- * Broadcast user logs ONLY to authenticated admin sockets (room 'admin')
- * Eliminates massive public bandwidth drain and protects visitor privacy.
+ * Visitor logs are read through the internal admin link; there is no admin
+ * Socket.IO room anymore. Kept as a no-op for existing internal callers.
  */
-export function broadcastUserLogs() {
-  if (ioInstance) {
-    removeExpiredAdminSockets();
-    ioInstance.to('admin').emit('user_logs', { logs: userLogs });
-  }
-}
+export function broadcastUserLogs() {}
 
 export function broadcastConfigUpdate() {
-  if (ioInstance) {
-    removeExpiredAdminSockets();
-    ioInstance.except('admin').emit('config_update', { config: { terms: appConfig.terms } });
-    ioInstance.to('admin').emit('config_update', { config: getAdminSafeConfig() });
-  }
-}
-
-function removeExpiredAdminSockets() {
-  for (const id of ioInstance?.sockets.adapter.rooms.get('admin') || []) {
-    const socket = ioInstance?.sockets.sockets.get(id);
-    if (socket && !isAdminTokenValid(socket.handshake.auth?.token)) {
-      socket.leave('admin');
-      socket.emit('admin_auth_error');
-    }
-  }
+  // Public sockets only ever receive extraction terms, never full config.
+  if (ioInstance) ioInstance.emit('config_update', { config: { terms: appConfig.terms } });
 }
 
 /**
@@ -127,25 +108,10 @@ export function initSocketIO(server: HttpServer): SocketIOServer {
 
   ioInstance = io;
 
-  io.use((socket, next) => {
-    if (socket.handshake.auth?.token && !isAdminTokenValid(socket.handshake.auth.token)) {
-      return next(new Error('ADMIN_UNAUTHORIZED'));
-    }
-    next();
-  });
-
   io.on('connection', (socket: any) => {
     const req = socket.request;
     onlineUsers++;
     broadcastOnlineCount();
-
-    if (isAdminTokenValid(socket.handshake.auth?.token)) {
-      socket.join('admin');
-    }
-
-    socket.on('join_admin', () => {
-      if (isAdminTokenValid(socket.handshake.auth?.token)) socket.join('admin');
-    });
 
     // Send current app build signature to client for smart auto-updater
     try {
@@ -167,7 +133,7 @@ export function initSocketIO(server: HttpServer): SocketIOServer {
     const suppliedId = socket.handshake?.query?.deviceId;
     const clientDeviceId = typeof suppliedId === 'string' && /^[a-zA-Z0-9_-]{8,100}$/.test(suppliedId) ? suppliedId : socket.id;
     const trackingAllowed = () => appConfig.enableUserTracking && socket.handshake.auth?.tracking !== false &&
-      req.headers.dnt !== '1' && req.headers['sec-gpc'] !== '1' && !isAdminTokenValid(socket.handshake.auth?.token);
+      req.headers.dnt !== '1' && req.headers['sec-gpc'] !== '1';
     
     if (!activeDeviceSockets.has(clientDeviceId)) {
       activeDeviceSockets.set(clientDeviceId, new Set());

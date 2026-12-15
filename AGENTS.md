@@ -59,7 +59,7 @@ These are Web-side contracts, not verified Worker implementations. Inspect both 
 | Web -> Worker WhatsApp | `/api/admin/whatsapp/status` and `/qr` use GET; `/init` and `/disconnect` use POST. Proxied to `${WORKER_SERVER_URL}/api/whatsapp/{status,qr,init,disconnect}` with `X-Worker-Secret: WORKER_INTERNAL_SECRET` (`server/routes/admin/whatsapp.routes.ts`). |
 | Web -> public React | `GET /api/rates`, `/api/history` and `/api/config`, plus same-origin Socket.IO (`io('/')`). HTTP prices/history are encoded; `rates_update` carries `{rates: obfuscateData(Rates)}`. Decode with the existing helpers, not a new incompatible format. |
 
-`WORKER_URL` and `WORKER_SERVER_URL` are separate names in current Web code; do not assume either automatically supplies the other. Verify both service environments and the matching shared secret without printing values.
+Worker base URL is unified in `server/services/worker-url.ts`: primary `WORKER_SERVER_URL`, legacy `WORKER_URL` accepted as fallback so either Render setting works. Web also health-checks the Worker every 15 minutes (`peer-monitor.service.ts`, alert after 2 consecutive failures) and the Worker health-checks Web the same way, so a fully stopped service still alerts the admin via Telegram.
 
 Server-side fetch calls to `/api/` must send a descriptive User-Agent: `Dollar-Price-Web/1.0` for Web requests and `Dollar-Price-Worker/1.0` for Worker notifications. Node's default `node` fails the existing User-Agent length check. This header does not replace authentication. Paired Worker integration tests exercise the real middleware with the actual notification sender and WhatsApp proxy.
 

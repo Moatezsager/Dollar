@@ -59,7 +59,8 @@ async function main() {
     express, '../../state': state, '../../config': { appConfig }, '../../services/db.service': service,
     '../../services/reporting.service': reporting, '../../utils/helpers': { ALLOWED_GOLD_IDS: [] },
     '../../socket/socket.service': { getIO: () => null },
-    '../../services/scraper.service': { extractRatesFromText: () => [{ code: 'USD', value: 11.8 }] }
+    '../../services/scraper.service': { extractRatesFromText: () => [{ code: 'USD', value: 11.8 }] },
+    '../../services/worker-url': { getWorkerServerUrl: () => 'https://worker.invalid' }
   }, {
     process: { env: { WORKER_SERVER_URL: 'https://worker.invalid', WORKER_INTERNAL_SECRET: 'fixture-only' } },
     fetch: async (url, init) => {

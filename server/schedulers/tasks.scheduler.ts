@@ -1,5 +1,8 @@
 import { cleanupLocalDatabase, cleanupUserLogs } from "../services/maintenance.service";
 import { cleanupCloudRetention } from "../services/retention.service";
+import { createPeerMonitor } from "../services/peer-monitor.service";
+import { getWorkerServerUrl } from "../services/worker-url";
+import { sendCriticalErrorAlert } from "../services/alert.service";
 
 /**
  * [Web Server] Background Tasks — SIMPLIFIED
@@ -25,6 +28,23 @@ export function initBackgroundTasks(port: number) {
   };
   setTimeout(runRetention, 5 * 60 * 1000);
   setInterval(runRetention, 24 * 60 * 60 * 1000);
+
+  // Mutual health watch: Web checks the Worker every 15 minutes (96 small
+  // requests/day) so a fully stopped Worker still alerts the admin.
+  const workerMonitor = createPeerMonitor({
+    peerName: 'خدمة Worker',
+    url: getWorkerServerUrl,
+    fetchImpl: fetch,
+    alert: (kind, detail) => sendCriticalErrorAlert({
+      title: kind === 'down' ? 'تنبيه: خدمة Worker لا ترد' : 'تعافت خدمة Worker',
+      context: 'المراقبة المتبادلة',
+      severity: kind === 'down' ? 'critical' : 'warning',
+      description: detail,
+    }),
+  });
+  const runPeerCheck = () => { workerMonitor.check().catch(() => {}); };
+  setTimeout(runPeerCheck, 2 * 60 * 1000);
+  setInterval(runPeerCheck, 15 * 60 * 1000);
 
   // Self-pinging is opt-in because it adds traffic without guaranteeing uptime on Render.
   if (process.env.KEEP_ALIVE_ENABLED === 'true') {

@@ -1,4 +1,5 @@
 import express from 'express';
+import { getWorkerServerUrl } from '../../services/worker-url';
 import { rates } from '../../state';
 import { appConfig, saveConfigToSupabase } from '../../config';
 import { PriceChangeLog, Rates } from '../../types';
@@ -127,10 +128,10 @@ async function notifyWorkerManualBroadcast(
   timeoutMs = 10000,
   queueOnly = false
 ): Promise<void> {
-  const workerUrl = (process.env.WORKER_SERVER_URL || '').trim();
+  const workerUrl = getWorkerServerUrl();
   const secret = (process.env.WORKER_INTERNAL_SECRET || '').trim();
   if (!workerUrl || !secret) {
-    throw new Error('WORKER_SERVER_URL or WORKER_INTERNAL_SECRET is not configured; social publishing was not requested.');
+    throw new Error('WORKER_SERVER_URL (or legacy WORKER_URL) or WORKER_INTERNAL_SECRET is not configured; social publishing was not requested.');
   }
 
   const endpoint = queueOnly ? 'queue-saved-rates' : 'manual-broadcast';
@@ -162,7 +163,7 @@ export interface AdminRatesDeps {
  * Returns the Worker's response or a fallback error object.
  */
 async function callWorkerJob(jobName: string): Promise<{ status: number; body: any }> {
-  const workerUrl = (process.env.WORKER_SERVER_URL || '').trim();
+  const workerUrl = getWorkerServerUrl();
   const workerSecret = (process.env.WORKER_INTERNAL_SECRET || '').trim();
 
   if (!workerUrl || !workerSecret) {
@@ -170,7 +171,7 @@ async function callWorkerJob(jobName: string): Promise<{ status: number; body: a
       status: 503,
       body: {
         success: false,
-        error: "Worker Server URL or secret is not configured (WORKER_SERVER_URL, WORKER_INTERNAL_SECRET)."
+        error: "Worker Server URL or secret is not configured (WORKER_SERVER_URL or legacy WORKER_URL, WORKER_INTERNAL_SECRET)."
       }
     };
   }

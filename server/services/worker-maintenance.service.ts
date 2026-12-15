@@ -1,5 +1,7 @@
+import { getWorkerServerUrl } from './worker-url';
+
 export async function requestWorkerMaintenance(): Promise<void> {
-  const base = (process.env.WORKER_SERVER_URL || '').trim().replace(/\/$/, '');
+  const base = getWorkerServerUrl();
   const secret = (process.env.WORKER_INTERNAL_SECRET || '').trim();
   if (!base || !secret) throw new Error('خدمة Worker أو مفتاح الربط غير مضبوطين.');
 

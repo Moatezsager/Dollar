@@ -102,6 +102,12 @@ export function createInternalAdminRouter(deps: AdminRouterDeps): express.Router
   router.use('/', pushRouter);
   router.use('/', messagesRouter);
   router.use('/', logsRouter);
+  // Price records / recent changes: correction stays in Web so history_update
+  // broadcasting and record rules keep a single owner.
+  router.use('/', createAdminDatabaseRouter({
+    broadcastRatesUpdate: deps.broadcastRatesUpdate,
+    clearUserLogs: deps.clearUserLogs,
+  }));
   router.use('/', createAdminSystemRouter({
     io: deps.io,
     getOnlineUsers: deps.getOnlineUsers,

@@ -99,6 +99,7 @@ export default createAdminRouter;
 export function createInternalAdminRouter(deps: AdminRouterDeps): express.Router {
   const router = express.Router();
   router.use(requireWorkerSecret);
+  router.use('/weekly-harvest/send-telegram', express.json({ limit: '8mb' }));
   router.use('/', pushRouter);
   router.use('/', messagesRouter);
   router.use('/', logsRouter);
@@ -113,6 +114,23 @@ export function createInternalAdminRouter(deps: AdminRouterDeps): express.Router
     getOnlineUsers: deps.getOnlineUsers,
     apiStats: deps.apiStats,
     getUserLogs: deps.getUserLogs,
+  }));
+  // Weekly harvest dispatch, bot status/tests, extraction/manual save and
+  // developer-API policy. The Worker proxy allowlist decides which of these
+  // paths its dashboard may actually reach; config/refresh/broadcast stay out.
+  router.use('/', telegramRouter);
+  router.use('/', createAdminRatesRouter({
+    broadcastRatesUpdate: deps.broadcastRatesUpdate,
+  }));
+  router.use('/', createAdminConfigRouter({
+    apiStats: deps.apiStats,
+    publicApiLimiter: deps.publicApiLimiter,
+    getPublicApiLimiter: deps.getPublicApiLimiter,
+    getUserLogs: deps.getUserLogs,
+    clearUserLogs: deps.clearUserLogs,
+    broadcastRatesUpdate: deps.broadcastRatesUpdate,
+    broadcastConfigUpdate: deps.broadcastConfigUpdate,
+    broadcastUserLogs: deps.broadcastUserLogs,
   }));
   return router;
 }

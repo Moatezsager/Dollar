@@ -16,10 +16,8 @@ async function main() {
       import React from 'react';
       import {createRoot} from 'react-dom/client';
       import {Developers} from '/src/Developers.tsx';
-      import {AdminAPI} from '/src/components/AdminAPI.tsx';
       import '/src/index.css';
-      const admin = new URLSearchParams(location.search).has('admin');
-      createRoot(document.getElementById('root')).render(React.createElement(admin ? AdminAPI : Developers, admin ? {token:'fixture', config:{}, setConfig:value=>window.savedConfig=value} : {onBack:()=>{},onContact:()=>window.contactOpened=true}));
+      createRoot(document.getElementById('root')).render(React.createElement(Developers, {onBack:()=>{},onContact:()=>window.contactOpened=true}));
     </script></body></html>`);
     res.setHeader('Content-Type', 'text/html'); res.end(html);
   });
@@ -77,36 +75,10 @@ async function main() {
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Public docs fit viewport');
         await page.screenshot({ path: path.join(output, 'developers-' + theme + '-' + width + '.png'), fullPage: true });
       }
-      await page.goto(base + '/__api-test?admin');
-      await page.getByRole('button', { name: 'حفظ الإعدادات' }).waitFor();
-      await page.waitForFunction(() => !document.querySelector('button[type=submit]').disabled);
-      await page.getByLabel('مدة الحصة بالدقائق').fill('2');
-      assert.equal(await page.getByLabel('عدد الطلبات لكل عنوان IP').getAttribute('max'), '5');
-      await page.getByLabel('عدد الطلبات لكل عنوان IP').fill('4');
-      await page.getByRole('button', { name: 'تحديث الإحصاءات' }).click();
-      assert.equal(await page.getByLabel('عدد الطلبات لكل عنوان IP').inputValue(), '4', 'Refreshing metrics preserves unsaved drafts');
-      await page.waitForFunction(() => !document.querySelector('button[type=submit]').disabled);
-      await page.getByRole('button', { name: 'حفظ الإعدادات' }).click();
-      await page.getByRole('status').getByText('تم حفظ الإعدادات وتطبيقها.', { exact: true }).waitFor();
-      assert.deepEqual(saveRequests[0], { enabled: true, rateLimitWindowMs: 120000, rateLimitMaxRequests: 4 });
-      assert.equal(await page.evaluate(() => window.savedConfig.apiConfig.rateLimitMaxRequests), 4);
-      saveFailure = true;
-      await page.getByLabel('عدد الطلبات لكل عنوان IP').fill('3');
-      await page.waitForFunction(() => !document.querySelector('button[type=submit]').disabled);
-      await page.getByRole('button', { name: 'حفظ الإعدادات' }).click();
-      await page.getByRole('alert').waitFor();
-      assert.equal(await page.getByLabel('عدد الطلبات لكل عنوان IP').inputValue(), '3', 'Failed save preserves draft');
-      await page.getByRole('combobox').selectOption('errors');
-      assert.equal(await page.locator('tbody tr').count(), 1);
-      for (const theme of ['light', 'dark']) {
-        await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
-        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Admin API fits viewport');
-        await page.screenshot({ path: path.join(output, 'admin-api-' + theme + '-' + width + '.png'), fullPage: true });
-      }
       assert.deepEqual(errors, []);
       await context.close();
     }
-    console.log('PASS: developer examples, one-request preview, retry cooldown, admin real payloads, draft/error states, light/dark and 320/390/1440 layouts. Screenshots: ' + output);
+    console.log('PASS: developer examples, one-request preview, retry cooldown, light/dark and 320/390/1440 layouts. Screenshots: ' + output);
   } finally { await browser?.close(); await vite.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

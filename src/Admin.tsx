@@ -1,22 +1,17 @@
 import React, { useState, useEffect, useRef } from "react";
-import { AdminTelegramBot } from "./components/AdminTelegramBot";
 import "./styles/admin.css";
 import { ThemeToggle } from './components/ui/ThemeToggle';
 import { useDialogAccessibility } from './hooks/useDialogAccessibility';
-import { AdminAI } from "./components/AdminAI";
-import { AdminAPI } from "./components/AdminAPI";
 import { AdminReport } from "./components/AdminReport";
 import { AdminTools } from "./components/AdminTools";
 
-import { AdminWeeklyHarvest } from "./components/AdminWeeklyHarvest";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
-import { Eye, EyeOff, Edit2, Save, Trash2, ShieldCheck, LogOut, X, Lock, Users, Cpu, AlertTriangle, Terminal, ArrowLeftRight, CheckCircle2, RefreshCw, Globe, Zap, Search, Building2, Coins, Send, LayoutDashboard, Menu, BarChart3, Bell, Code2, Smartphone } from 'lucide-react';
+import { Eye, EyeOff, Trash2, ShieldCheck, LogOut, X, Lock, Users, Cpu, AlertTriangle, Terminal, ArrowLeftRight, CheckCircle2, RefreshCw, Globe, Search, Building2, Coins, Send, LayoutDashboard, Menu, Smartphone } from 'lucide-react';
 import { format } from "date-fns";
 import { ar } from "date-fns/locale";
 import { logErrorToServer } from "./utils/logger";
 
 import { safeStorage } from "./utils/storage";
-import { decodeData } from "./utils/security";
 import { io } from "socket.io-client";
 
 
@@ -58,13 +53,12 @@ export default function Admin() {
   });
   const [checkingSession, setCheckingSession] = useState(!!token);
   const [config, setConfig] = useState<any>(null);
-  const [savedConfig, setSavedConfig] = useState('');
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'bot' | 'cbl' | 'ai' | 'tools' | 'api' | 'report' | 'weekly-harvest'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'cbl' | 'tools' | 'report'>('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const sidebarRef = useDialogAccessibility(isSidebarOpen, () => setIsSidebarOpen(false));
 
@@ -120,16 +114,12 @@ export default function Admin() {
   const navGroups = [
     { group: 'المتابعة', items: [
       { id: 'dashboard', label: 'نظرة عامة', icon: LayoutDashboard },
-      { id: 'bot', label: 'البوت والتنبيهات', icon: Bell },
     ] },
     { group: 'الأسعار والمحتوى', items: [
       { id: 'cbl', label: 'المصرف المركزي', icon: Building2 },
-      { id: 'weekly-harvest', label: 'حصاد الأسبوع', icon: BarChart3 },
     ] },
     { group: 'التكاملات', items: [
-      { id: 'worker', label: 'لوحة Worker (الزوار والسجلات وواتساب وتلغرام)', icon: Send, href: 'https://lyd-index-worker.onrender.com/' },
-      { id: 'ai', label: 'التحليل والاستخراج', icon: Zap },
-      { id: 'api', label: 'واجهة API', icon: Code2 },
+      { id: 'worker', label: 'لوحة Worker (الزوار والحصاد والاستخراج والبوت)', icon: Send, href: 'https://lyd-index-worker.onrender.com/' },
     ] },
     { group: 'الصيانة', items: [
       { id: 'report', label: 'تقرير Web', icon: Terminal },
@@ -138,9 +128,6 @@ export default function Admin() {
   ];
   const currentPage = navGroups.flatMap(group => group.items).find(item => item.id === activeTab)!;
   const [navSearch, setNavSearch] = useState('');
-  const dirtyConfig = config !== null && JSON.stringify(config) !== savedConfig;
-  const dirtyConfigRef = useRef(dirtyConfig);
-  dirtyConfigRef.current = dirtyConfig;
   const renderNavigation = () => (
     <nav className="admin-navigation" aria-label="أقسام الإدارة">
       <label className="admin-nav-search">
@@ -154,7 +141,7 @@ export default function Admin() {
             <p>{group.group}</p>
             {items.map(item => (
               'href' in item && item.href ? (
-                <a key={item.id} href={item.href} target="_blank" rel="noopener noreferrer" className="admin-nav-item">
+                <a key={item.id} href={String(item.href)} target="_blank" rel="noopener noreferrer" className="admin-nav-item">
                   <item.icon size={19} aria-hidden="true" /><span>{item.label}</span>
                 </a>
               ) : (
@@ -193,12 +180,6 @@ export default function Admin() {
         });
 
         
-        socket.on('config_update', (data: any) => {
-          if (data.config?.channels && !dirtyConfigRef.current) {
-            setConfig(data.config);
-            setSavedConfig(JSON.stringify(data.config));
-          }
-        });
 
         socket.on('admin_auth_error', handleLogout);
 
@@ -237,10 +218,7 @@ export default function Admin() {
       });
       if (res.ok) {
         const data = await res.json();
-        if (!dirtyConfigRef.current) {
-          setConfig(data);
-          setSavedConfig(JSON.stringify(data));
-        }
+        setConfig(data);
         setIsLoggedIn(true);
       } else if (res.status === 401 || res.status === 403) {
         handleLogout();
@@ -310,36 +288,6 @@ export default function Admin() {
     setLoading(false);
   };
 
-  const handleSave = async () => {
-    setLoading(true);
-    setError("");
-    setSuccess("");
-    try {
-      const res = await fetch("/api/admin/config", {
-        method: "POST",
-        headers: { 
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify(config)
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setSuccess("تم حفظ الإعدادات بنجاح وتحديث السيرفر!");
-        const safeConfig = data.config || config;
-        setConfig(safeConfig);
-        setSavedConfig(JSON.stringify(safeConfig));
-        setLoading(false);
-        return true;
-      } else {
-        setError(data.message || data.error || "تعذر حفظ الإعدادات.");
-      }
-    } catch (err) {
-      setError("خطأ في عملية الحفظ");
-    }
-    setLoading(false);
-    return false;
-  };
 
   const triggerRefresh = async () => {
     setRefreshing(true);
@@ -417,7 +365,6 @@ export default function Admin() {
     setToken("");
     setIsLoggedIn(false);
     setConfig(null);
-    setSavedConfig('');
     setPassword('');
     setShowPassword(false);
     setCheckingSession(false);
@@ -514,7 +461,6 @@ export default function Admin() {
             <span className="admin-connection hidden sm:flex" data-state={connectionStatus}><span />{connectionStatus === 'online' ? 'Web متصل' : connectionStatus === 'checking' ? 'جارٍ التحقق' : 'غير متصل'}</span>
             <button type="button" className="admin-icon-button" aria-label="تحديث بيانات اللوحة" title="تحديث بيانات اللوحة" disabled={loading} onClick={() => fetchData().catch(() => {})}><RefreshCw size={18} className={loading ? 'animate-spin' : ''} /></button>
             <ThemeToggle />
-            {dirtyConfig && <button type="button" onClick={handleSave} disabled={loading} className="admin-primary"><Save size={17} aria-hidden="true" /><span>حفظ</span></button>}
           </div>
         </header>
 
@@ -534,10 +480,7 @@ export default function Admin() {
 
         {/* Content Viewport */}
         <main id="admin-content" className="admin-content" tabIndex={-1}>
-          {dirtyConfig && <div className="admin-draft-notice" role="status"><Edit2 size={16} aria-hidden="true" />توجد تغييرات لم تُحفظ بعد.</div>}
           <AnimatePresence mode="wait">
-            {activeTab === 'api' && <AdminAPI token={token} config={config} setConfig={setConfig} />}
-          {activeTab === 'bot' && <AdminTelegramBot token={token} config={config} setConfig={setConfig} handleSave={handleSave} loading={loading} dirty={dirtyConfig} setError={setError} setSuccess={setSuccess} />}
           {activeTab === 'dashboard' && (
             <motion.div key="dashboard" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="admin-overview">
               <section className="admin-section">
@@ -562,7 +505,7 @@ export default function Admin() {
                 <div className="admin-quick-actions">
                   <button type="button" className="admin-secondary" disabled={refreshing} onClick={triggerRefresh}><RefreshCw size={18} className={refreshing ? 'animate-spin' : ''} />طلب تحديث من Worker</button>
                   <button type="button" className="admin-secondary" onClick={() => setActiveTab('cbl')}><Building2 size={18} />المصرف المركزي</button>
-                  <button type="button" className="admin-secondary" onClick={() => setActiveTab('bot')}><Bell size={18} />البوت والتنبيهات</button>
+                  <a className="admin-secondary" href="https://lyd-index-worker.onrender.com/" target="_blank" rel="noopener noreferrer"><Send size={18} />لوحة Worker</a>
                 </div>
               </section>
               <section className="admin-section">
@@ -587,12 +530,7 @@ export default function Admin() {
           {activeTab === 'cbl' && (
             <AdminCentralBank token={token} onError={setError} onSuccess={setSuccess} />
           )}
-
-          {activeTab === 'weekly-harvest' && (
-            <AdminWeeklyHarvest token={token} config={config} setError={setError} setSuccess={setSuccess} />
-          )}
                     {activeTab === 'report' && <AdminReport token={token} />}
-          {activeTab === 'ai' && <AdminAI token={token} config={config} setError={setError} setSuccess={setSuccess} onSaved={() => { fetchStats().catch(() => {}); }} decodeData={decodeData} />}
 
           {activeTab === 'tools' && <AdminTools token={token} setError={setError} setSuccess={setSuccess} />}
 
@@ -602,7 +540,7 @@ export default function Admin() {
       <nav className="admin-bottom-nav lg:hidden" aria-label="التنقل السريع">
         {[
           { id: 'dashboard', icon: LayoutDashboard, label: 'الرئيسية' },
-          { id: 'bot', icon: Bell, label: 'البوت' },
+          { id: 'cbl', icon: Building2, label: 'المركزي' },
         ].map(item => (
           <button key={item.id} type="button" aria-current={activeTab === item.id ? 'page' : undefined}
             onClick={() => setActiveTab(item.id as typeof activeTab)}><item.icon size={20} aria-hidden="true" /><span>{item.label}</span></button>

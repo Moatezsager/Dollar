@@ -1,5 +1,5 @@
 import express from 'express';
-import { appConfig } from '../../config';
+import { appConfig, saveConfigToSupabase } from '../../config';
 import { rates } from '../../state';
 import {
   broadcastOfficialRates,
@@ -279,6 +279,34 @@ router.post('/telegram/test-error-alert', async (req: express.Request, res: expr
   } catch (err: any) {
     if (res.headersSent || res.destroyed) return;
     res.status(500).json({ success: false, error: err.message || "فشل إرسال التنبيه" });
+  }
+});
+
+// Narrow bot-settings save for the Worker dashboard: only the bot token and
+// admin chat id, write-only. The token is never returned to any browser.
+router.post('/telegram/bot-config', async (req: express.Request, res: express.Response) => {
+  try {
+    const body = req.body || {};
+    const allowed = ['telegramBotToken', 'telegramAdminChatId'];
+    if (typeof body !== 'object' || Array.isArray(body) || !Object.keys(body).length ||
+        Object.keys(body).some(key => !allowed.includes(key))) {
+      return res.status(400).json({ success: false, error: 'حقول غير مسموحة.' });
+    }
+    if (body.telegramBotToken !== undefined &&
+        (typeof body.telegramBotToken !== 'string' || !/^\d+:[A-Za-z0-9_-]{20,}$/.test(body.telegramBotToken.trim()))) {
+      return res.status(400).json({ success: false, error: 'صيغة توكن البوت غير صالحة.' });
+    }
+    if (body.telegramAdminChatId !== undefined &&
+        (typeof body.telegramAdminChatId !== 'string' || !/^-?\d{1,20}$/.test(body.telegramAdminChatId.trim()))) {
+      return res.status(400).json({ success: false, error: 'معرف محادثة الإدارة يجب أن يكون رقماً.' });
+    }
+    if (body.telegramBotToken !== undefined) appConfig.telegramBotToken = body.telegramBotToken.trim();
+    if (body.telegramAdminChatId !== undefined) appConfig.telegramAdminChatId = body.telegramAdminChatId.trim();
+    const persisted = await saveConfigToSupabase(appConfig);
+    res.json({ success: true, persisted, message: persisted ? 'تم حفظ إعدادات البوت.' : 'طُبقت إعدادات البوت محلياً، لكن تعذرت مزامنتها مع قاعدة البيانات.' });
+  } catch (err: any) {
+    console.error('Bot config save error:', err);
+    if (!res.headersSent) res.status(500).json({ success: false, error: 'تعذر حفظ إعدادات البوت.' });
   }
 });
 

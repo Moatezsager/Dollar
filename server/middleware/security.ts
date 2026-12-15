@@ -96,10 +96,16 @@ export const userAgentMiddleware = (req: express.Request, res: express.Response,
 
 export const timeoutMiddleware = (req: express.Request, res: express.Response, next: express.NextFunction) => {
   if (req.path.startsWith('/api/')) {
+    // A handler that finishes after the timeout response (or a client
+    // disconnect) must not throw ERR_HTTP_HEADERS_SENT trying to reply again.
+    for (const method of ['json', 'send', 'sendStatus'] as const) {
+      const original = (res as any)[method].bind(res);
+      (res as any)[method] = (...args: any[]) => (res.headersSent || res.destroyed ? res : original(...args));
+    }
     const requestPath = req.path;
     const limit = /^\/api\/internal\/admin\/(?:extract|fetch-essale|rates|telegram\/|weekly-harvest\/)/.test(req.path) ? 45000
       : ['/api/internal/weekly-harvest', '/api/internal/facebook-market-card'].includes(req.path) || req.path === '/api/internal/notify-rates-updated' && req.query.wait === 'true' ? 20000
-      : /^\/api\/(?:internal\/admin\/)?push\//.test(req.path) || ['/api/history', '/api/cleanup-db', '/api/internal/admin/cleanup'].includes(req.path) ? 15000 : 5000;
+      : /^\/api\/(?:internal\/admin\/)?push\//.test(req.path) || req.path.startsWith('/api/internal/admin/') || ['/api/history', '/api/cleanup-db'].includes(req.path) ? 15000 : 5000;
     res.setTimeout(limit, () => {
       if (!res.headersSent && !res.destroyed) {
         console.warn('[HTTP Timeout]', { method: req.method, path: requestPath, limitMs: limit });

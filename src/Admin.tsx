@@ -1,22 +1,18 @@
 import React, { useState, useEffect, useRef } from "react";
 import { AdminTelegramBot } from "./components/AdminTelegramBot";
-import { AdminNotifications } from './components/AdminNotifications';
 import "./styles/admin.css";
 import { ThemeToggle } from './components/ui/ThemeToggle';
 import { useDialogAccessibility } from './hooks/useDialogAccessibility';
-import { AdminMessages } from "./components/AdminMessages";
 import { AdminDatabase } from "./components/AdminDatabase";
 import { AdminAI } from "./components/AdminAI";
-import { AdminTracking } from "./components/AdminTracking";
 import { AdminAPI } from "./components/AdminAPI";
 import { AdminLogs } from "./components/AdminLogs";
 import { AdminReport } from "./components/AdminReport";
 import { AdminTools } from "./components/AdminTools";
-import { AdminBroadcastLog } from "./components/AdminBroadcastLog";
 
 import { AdminWeeklyHarvest } from "./components/AdminWeeklyHarvest";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
-import { Eye, EyeOff, Edit2, Save, Trash2, ShieldCheck, LogOut, X, Lock, Users, Cpu, History as HistoryIcon, AlertTriangle, Terminal, ArrowLeftRight, CheckCircle2, RefreshCw, Globe, Zap, Search, Clock, Building2, Coins, Send, TrendingUp, LayoutDashboard, Menu, BarChart3, Bell, Database, Code2, Mail, Smartphone, Radio } from 'lucide-react';
+import { Eye, EyeOff, Edit2, Save, Trash2, ShieldCheck, LogOut, X, Lock, Users, Cpu, History as HistoryIcon, AlertTriangle, Terminal, ArrowLeftRight, CheckCircle2, RefreshCw, Globe, Zap, Search, Clock, Building2, Coins, Send, TrendingUp, LayoutDashboard, Menu, BarChart3, Bell, Database, Code2, Smartphone } from 'lucide-react';
 import { format, formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
 import { logErrorToServer } from "./utils/logger";
@@ -65,13 +61,12 @@ export default function Admin() {
   const [checkingSession, setCheckingSession] = useState(!!token);
   const [config, setConfig] = useState<any>(null);
   const [savedConfig, setSavedConfig] = useState('');
-  const [liveUserLogs, setLiveUserLogs] = useState<any[] | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'bot' | 'push' | 'cbl' | 'logs' | 'ai' | 'changes' | 'broadcast-log' | 'tools' | 'api' | 'database' | 'messages' | 'report' | 'tracking' | 'weekly-harvest'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'bot' | 'cbl' | 'logs' | 'ai' | 'changes' | 'tools' | 'api' | 'database' | 'report' | 'weekly-harvest'>('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const sidebarRef = useDialogAccessibility(isSidebarOpen, () => setIsSidebarOpen(false));
 
@@ -128,10 +123,7 @@ export default function Admin() {
   const navGroups = [
     { group: 'المتابعة', items: [
       { id: 'dashboard', label: 'نظرة عامة', icon: LayoutDashboard },
-      { id: 'messages', label: 'رسائل الزوار', icon: Mail },
       { id: 'bot', label: 'البوت والتنبيهات', icon: Bell },
-      { id: 'push', label: 'إشعارات المستخدمين', icon: Smartphone },
-      { id: 'tracking', label: 'تحليلات الزوار', icon: Users },
     ] },
     { group: 'الأسعار والمحتوى', items: [
       { id: 'cbl', label: 'المصرف المركزي', icon: Building2 },
@@ -140,8 +132,7 @@ export default function Admin() {
       { id: 'weekly-harvest', label: 'حصاد الأسبوع', icon: BarChart3 },
     ] },
     { group: 'التكاملات', items: [
-      { id: 'worker', label: 'لوحة Worker (واتساب وتلغرام والمصادر)', icon: Send, href: 'https://lyd-index-worker.onrender.com/' },
-      { id: 'broadcast-log', label: 'سجل النشر', icon: Radio },
+      { id: 'worker', label: 'لوحة Worker (الزوار وواتساب وتلغرام والمصادر)', icon: Send, href: 'https://lyd-index-worker.onrender.com/' },
       { id: 'ai', label: 'التحليل والاستخراج', icon: Zap },
       { id: 'api', label: 'واجهة API', icon: Code2 },
     ] },
@@ -190,7 +181,6 @@ export default function Admin() {
     if (!token) return;
 
     let socket: any = null;
-    setLiveUserLogs(null);
 
     const connect = () => {
       try {
@@ -208,9 +198,6 @@ export default function Admin() {
           setStats(prev => prev ? { ...prev, onlineUsers: data.count } : null);
         });
 
-        socket.on('user_logs', (data: any) => {
-          if (Array.isArray(data?.logs)) setLiveUserLogs(data.logs);
-        });
         
         socket.on('config_update', (data: any) => {
           if (data.config?.channels && !dirtyConfigRef.current) {
@@ -588,7 +575,6 @@ export default function Admin() {
           <AnimatePresence mode="wait">
             {activeTab === 'api' && <AdminAPI token={token} config={config} setConfig={setConfig} />}
           {activeTab === 'bot' && <AdminTelegramBot token={token} config={config} setConfig={setConfig} handleSave={handleSave} loading={loading} dirty={dirtyConfig} setError={setError} setSuccess={setSuccess} />}
-          {activeTab === 'push' && <AdminNotifications token={token} />}
           {activeTab === 'dashboard' && (
             <motion.div key="dashboard" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="admin-overview">
               <section className="admin-section">
@@ -614,7 +600,6 @@ export default function Admin() {
                   <button type="button" className="admin-secondary" disabled={refreshing} onClick={triggerRefresh}><RefreshCw size={18} className={refreshing ? 'animate-spin' : ''} />طلب تحديث من Worker</button>
                   <button type="button" className="admin-secondary" onClick={() => setActiveTab('cbl')}><Building2 size={18} />المصرف المركزي</button>
                   <button type="button" className="admin-secondary" onClick={() => setActiveTab('bot')}><Bell size={18} />البوت والتنبيهات</button>
-                  <button type="button" className="admin-secondary" onClick={() => setActiveTab('messages')}><Mail size={18} />رسائل الزوار</button>
                 </div>
               </section>
               <section className="admin-section">
@@ -745,15 +730,9 @@ export default function Admin() {
           {activeTab === 'weekly-harvest' && (
             <AdminWeeklyHarvest token={token} config={config} setError={setError} setSuccess={setSuccess} />
           )}
-
-          {activeTab === 'messages' && <AdminMessages token={token} />}
-
-          {activeTab === 'tracking' && <AdminTracking token={token} liveLogs={liveUserLogs} />}
                     {activeTab === 'report' && <AdminReport token={token} />}
           {activeTab === 'logs' && <AdminLogs token={token} setError={setError} setSuccess={setSuccess} />}
           {activeTab === 'ai' && <AdminAI token={token} config={config} setError={setError} setSuccess={setSuccess} onSaved={() => { fetchStats().catch(() => {}); fetchRecentChanges().catch(() => {}); }} decodeData={decodeData} />}
-
-          {activeTab === 'broadcast-log' && <AdminBroadcastLog token={token} />}
 
           {activeTab === 'database' && <AdminDatabase token={token} config={config} />}
 
@@ -765,7 +744,6 @@ export default function Admin() {
       <nav className="admin-bottom-nav lg:hidden" aria-label="التنقل السريع">
         {[
           { id: 'dashboard', icon: LayoutDashboard, label: 'الرئيسية' },
-          { id: 'messages', icon: Mail, label: 'الرسائل' },
           { id: 'bot', icon: Bell, label: 'البوت' },
         ].map(item => (
           <button key={item.id} type="button" aria-current={activeTab === item.id ? 'page' : undefined}

@@ -14,7 +14,6 @@ import {
   Mail,
   Settings2,
   Clock,
-  LockKeyhole,
 } from "lucide-react";
 import { ThemeToggle } from './ui/ThemeToggle';
 
@@ -318,15 +317,6 @@ export const Header: React.FC<HeaderProps> = ({
                       </div>
                       <span className="font-semibold">الإعدادات والتنبيهات</span>
                     </button>
-                    <div className="h-px bg-white/[0.08] my-1 mx-2" />
-                    <a href="/admin"
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-right"
-                    >
-                      <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-white/10 text-zinc-300 flex items-center justify-center shrink-0">
-                        <LockKeyhole className="w-4 h-4" aria-hidden="true" />
-                      </div>
-                      <span className="font-semibold">دخول الإدارة</span>
-                    </a>
                   </div>
                 </motion.div>
               )}

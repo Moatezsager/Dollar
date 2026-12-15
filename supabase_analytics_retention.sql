@@ -1,3 +1,10 @@
+-- OPTIONAL ALTERNATIVE ONLY. The Web app now deletes analytics_events older
+-- than 90 days itself, daily and in bounded batches
+-- (server/services/retention.service.ts), so this pg_cron job is NOT needed.
+-- Do not schedule it alongside the app cleanup; keep this file only as a
+-- documented fallback if app-side retention is ever removed. The created_at
+-- index in section 2 is still useful and safe to create once.
+--
 -- Prepared for review. Enable Supabase Cron before scheduling the job.
 -- In the SQL editor, run each numbered section separately, with autocommit on.
 

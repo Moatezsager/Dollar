@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { toPng } from "html-to-image";
 import { HistoryPoint } from "../types/rates";
 
 export function useShareImage(
@@ -44,6 +43,7 @@ export function useShareImage(
       const node = document.getElementById('share-card-node');
       if (node) {
         const fileName = `dinar-index-${code}.png`;
+        const { toPng } = await import("html-to-image");
         const dataUrl = await toPng(node, { cacheBust: true, pixelRatio: 3, quality: 1 });
         
         // Try web share first

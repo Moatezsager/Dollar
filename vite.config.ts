@@ -53,7 +53,11 @@ export default defineConfig(({mode}) => {
           ]
         },
         injectManifest: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp}'],
+          // Precache only what first paint and offline basics need; heavy
+          // lazy chunks (charts, PDF, tour) and social preview images are
+          // fetched on demand and runtime-cached by the service worker.
+          globPatterns: ['index.html', 'assets/index-*.{js,css}', '*.{ico,png,svg,css,js}'],
+          globIgnores: ['dinar-preview.png', 'og-image.png', 'telegram-banner.png', 'telegram.html', 'telegram-redirect.js', 'push-sw.js', 'registerSW.js'],
         },
         devOptions: {
           enabled: true,

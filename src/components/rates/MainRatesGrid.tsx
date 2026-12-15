@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useState } from "react";
+import React, { Suspense, lazy, useId, useMemo, useState } from "react";
 import {
   Clock,
   ArrowUpRight,
@@ -12,17 +12,6 @@ import {
   ChartNoAxesCombined,
   WifiOff,
 } from "lucide-react";
-import {
-  AreaChart,
-  Area,
-  YAxis,
-  XAxis,
-  ResponsiveContainer,
-  Tooltip,
-  CartesianGrid,
-  ReferenceLine,
-  ReferenceDot,
-} from "recharts";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
 import { Rates, CurrencyItem, HistoryPoint, METAL_IDS } from "../../types/rates";
@@ -31,7 +20,7 @@ import { RateCell } from "../RateCell";
 import { formatLibyaDate } from '../../utils/rateHistory';
 import { RateSkeleton } from "../ui/RateSkeleton";
 import { CashChecksSpreadSummary } from './CashChecksSpreadSummary';
-import { PriceChartTooltip } from '../charts/PriceChartTooltip';
+const UsdChartPlot = lazy(() => import('../charts/UsdChartPlot').then(module => ({ default: module.UsdChartPlot })));
 
 const chartClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
@@ -476,45 +465,9 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
           {filteredChartData.length < 2 ? (
             <div role="status" className="usd-chart-empty"><ChartNoAxesCombined size={28} aria-hidden="true" /><p>لا توجد بيانات تاريخية كافية لهذه الفترة</p></div>
           ) : (
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={filteredChartData} accessibilityLayer margin={{ top: 18, right: 4, left: 2, bottom: 2 }}>
-              <defs>
-                <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={chartColor} stopOpacity={0.18}/>
-                  <stop offset="95%" stopColor={chartColor} stopOpacity={0}/>
-                </linearGradient>
-              </defs>
-              <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray="2 7" />
-              <YAxis domain={[Math.max(0, filteredChartStats.low - chartSpan * 0.18), filteredChartStats.high + chartSpan * 0.18]} orientation="right" width={64} tickCount={4} tickMargin={10} axisLine={false} tickLine={false}
-                tick={{ fill: 'var(--muted-ink)', fontSize: 12 }} tickFormatter={value => Math.abs(value - chartLast!.value) < chartSpan * 0.12 ? '' : value.toFixed(2)} />
-              <XAxis
-                dataKey={point => Date.parse(point.time)}
-                type="number"
-                scale="time"
-                domain={['dataMin', 'dataMax']}
-                axisLine={false}
-                tickLine={false}
-                tick={{ fill: 'var(--muted-ink)', fontSize: 12 }}
-                tickFormatter={time => chartTimeframe === 'today' ? chartClock.format(time) : formatLibyaDate(time).slice(0, 5)}
-                minTickGap={36} tickMargin={12} padding={{ left: 8, right: 12 }}
-              />
-              <ReferenceLine y={chartLast!.value} stroke={chartColor} strokeOpacity={0.45} strokeDasharray="3 5" label={({ viewBox }) =>
-                <g className="usd-chart-price-marker" transform={`translate(${viewBox.x + viewBox.width + 6}, ${viewBox.y})`} aria-hidden="true">
-                  <rect x="0" y="-12" width="54" height="24" rx="4" fill={chartColor} /><text x="27" y="1" textAnchor="middle" dominantBaseline="middle" fill="var(--page)">{chartLast!.value.toFixed(2)}</text>
-                </g>} />
-              <ReferenceDot x={Date.parse(chartLast!.time)} y={chartLast!.value} r={4} fill={chartColor} stroke="var(--surface)" strokeWidth={2} />
-              <Tooltip content={({ active, payload }) => <PriceChartTooltip active={active} payload={payload} caption="دولار كاش" unit="د.ل لكل دولار" color={chartColor} />} />
-              <Area 
-                type="monotoneX"
-                dataKey="value" 
-                stroke={chartColor}
-                strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" connectNulls={false}
-                fill={`url(#${fillId})`}
-                isAnimationActive={false}
-                activeDot={{ r: 5, fill: chartColor, stroke: 'var(--surface)', strokeWidth: 3 }}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
+          <Suspense fallback={null}>
+            <UsdChartPlot data={filteredChartData} low={filteredChartStats.low} high={filteredChartStats.high} last={chartLast!} span={chartSpan} color={chartColor} fillId={fillId} timeframe={chartTimeframe} />
+          </Suspense>
           )}
         </div>
 

@@ -4,7 +4,8 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import InstallPrompt from "./components/InstallPrompt";
 import PushNotificationPrompt from "./components/PushNotificationPrompt";
 import { AutoUpdateBanner } from "./components/AutoUpdateBanner";
-import { AppTour, type TourSection } from "./components/ui/AppTour";
+import type { TourSection } from "./components/ui/AppTour";
+const AppTour = lazy(() => import("./components/ui/AppTour").then(module => ({ default: module.AppTour })));
 import { FloatingSocialButtons } from "./components/ui/FloatingSocialButtons";
 import { OfflineBanner } from "./components/ui/OfflineBanner";
 import { IOSInstallPrompt } from "./components/ui/IOSInstallPrompt";
@@ -17,7 +18,7 @@ import { MobileNav } from "./components/MobileNav";
 import { Footer } from "./components/Footer";
 
 // Pages
-import { PdfExportModal } from "./components/modals/PdfExportModal";
+const PdfExportModal = lazy(() => import("./components/modals/PdfExportModal").then(module => ({ default: module.PdfExportModal })));
 const Developers = lazy(() => import("./Developers").then(module => ({ default: module.Developers })));
 const Terms = lazy(() => import("./components/Terms").then(module => ({ default: module.Terms })));
 const Privacy = lazy(() => import("./components/Privacy").then(module => ({ default: module.Privacy })));
@@ -29,7 +30,7 @@ import { MainRatesGrid } from "./components/rates/MainRatesGrid";
 import { GoldMetalsSection } from "./components/rates/GoldMetalsSection";
 const AdvancedChartsSection = lazy(() => import("./components/charts/AdvancedChartsSection").then(module => ({ default: module.AdvancedChartsSection })));
 import { CurrencyConverterSection } from "./components/CurrencyConverterSection";
-import { MoreTabMobile } from "./components/MoreTabMobile";
+const MoreTabMobile = lazy(() => import("./components/MoreTabMobile").then(module => ({ default: module.MoreTabMobile })));
 
 // Modals
 const CurrencyChartModal = lazy(() => import("./components/modals/CurrencyChartModal").then(module => ({ default: module.CurrencyChartModal })));
@@ -362,7 +363,7 @@ export default function App() {
           <AutoUpdateBanner />
 
           {/* App Tour */}
-          {runTour && <AppTour runTour={runTour} initialStep={tourStartIndex} onNavigate={navigateTour} setRunTour={setRunTour} triggerHaptic={triggerHaptic} />}
+          {runTour && <Suspense fallback={null}><AppTour runTour={runTour} initialStep={tourStartIndex} onNavigate={navigateTour} setRunTour={setRunTour} triggerHaptic={triggerHaptic} /></Suspense>}
           {showGuide && <Suspense fallback={null}><AppGuide
               onClose={() => {
                 setShowGuide(false);
@@ -558,7 +559,7 @@ export default function App() {
                 />
 
                 {/* ===================== TAB: MORE (Mobile) ===================== */}
-                <MoreTabMobile
+                {activeTab === 'more' && <MoreTabMobile
                   activeTab={activeTab}
                   triggerHaptic={triggerHaptic}
                   setShowSettingsModal={setShowSettingsModal}
@@ -568,7 +569,7 @@ export default function App() {
                   setCurrentPage={setCurrentPage}
                   onlineCount={onlineCount}
                   onOpenGuide={() => setShowGuide(true)}
-                />
+                />}
 
                 {/* Desktop Inner Footer */}
                 <Footer

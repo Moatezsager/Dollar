@@ -5,6 +5,8 @@ import { db, supabase, supabaseAnonKey } from '../db';
 import { addBroadcastLog } from './broadcastLog.service';
 import { delay, getTelegramShareUrl } from '../utils/helpers';
 
+const FACEBOOK_API_VERSION = 'v24.0';
+
 interface FacebookApiResponse {
   error?: {
     message?: string;
@@ -639,7 +641,7 @@ export async function broadcastToSocialMedia(message: string, isTest: boolean = 
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
           const targetId = appConfig.facebookPageId.trim() || 'me';
-          let url = `https://graph.facebook.com/v20.0/${targetId}/feed`;
+          let url = `https://graph.facebook.com/${FACEBOOK_API_VERSION}/${targetId}/feed`;
           
           let linkToAttach = null;
           const urlMatch = fbMessage.match(/https?:\/\/[^\s]+/);
@@ -677,7 +679,7 @@ export async function broadcastToSocialMedia(message: string, isTest: boolean = 
           // Fallback 2: If global ID error or invalid ID, attempt posting to /me/feed directly
           if (fbData.error && (fbData.error.code === 100 || fbData.error.message?.includes('global id'))) {
             console.log("[Facebook Broadcast] Trying fallback to /me/feed...");
-            const fallbackUrl = `https://graph.facebook.com/v20.0/me/feed`;
+            const fallbackUrl = `https://graph.facebook.com/${FACEBOOK_API_VERSION}/me/feed`;
             const fallbackRes = await fetch(fallbackUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -713,7 +715,7 @@ export async function broadcastToSocialMedia(message: string, isTest: boolean = 
             // Add comment safely without breaking the main post status
             try {
               const commentMessage = `📢 لمتابعة التحديثات لحظة بلحظة على تيليجرام:\n👉 https://tinyurl.com/m3m4jrd2\n\n🌐 والرسوم البيانية والتفاصيل الكاملة من هنا:\n👉 https://tinyurl.com/2j7667u2`;
-              const commentUrl = `https://graph.facebook.com/v20.0/${fbData.id}/comments`;
+              const commentUrl = `https://graph.facebook.com/${FACEBOOK_API_VERSION}/${fbData.id}/comments`;
               const commentRes = await fetch(commentUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },

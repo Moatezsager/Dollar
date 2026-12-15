@@ -93,8 +93,16 @@ async function main() {
   assert.equal(mod.exports.getParallelUpdatedAt(), '2026-10-14T08:00:00.000Z');
   assert.equal(state.rates.previousOfficial.USD, 6.4403, 'Restart must recognize a 0.0001 official change');
   assert.equal(state.rates.lastChanged.official.USD, rows.official_rates[0].recorded_at);
+  const historyBeforeNotify = await mod.exports.fetchHistoryFromSupabase(true);
   rows.official_rates = [{ usd: 6.4405, rates: { USD: 6.4405 }, recorded_at: '2026-10-14T09:00:00Z' }];
   await mod.exports.loadLatestRatesFromSupabase();
+  const queriesAfterNotify = queries;
+  assert.equal(await mod.exports.fetchHistoryFromSupabase(true), historyBeforeNotify,
+    'Live notifications do not invalidate the shared chart history');
+  assert.equal(queries, queriesAfterNotify, 'A visitor arriving after a notification performs no history queries');
+  dbNow += 60000;
+  const freshHistory = await mod.exports.fetchHistoryFromSupabase(true);
+  assert.equal(freshHistory.at(-1).usdOfficial, 6.4405, 'The next TTL refresh includes the newly saved quote');
   assert.equal(state.rates.previousOfficial.USD, 6.4404, 'Live sync preserves the actual prior four-decimal price');
   assert.equal(state.rates.lastChanged.official.USD, '2026-10-14T09:00:00Z');
   assert.equal(mod.exports.getParallelUpdatedAt(), '2026-10-14T08:00:00.000Z', 'Official changes must not refresh the public parallel timestamp');

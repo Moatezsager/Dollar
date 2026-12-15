@@ -146,7 +146,6 @@ export const permissionsPolicyMiddleware = (req: express.Request, res: express.R
 
 // Helper functions for Cron & Refresh Authorization
 export function extractProvidedCronKey(req: express.Request): string | undefined {
-  if (typeof req.query.key === 'string') return req.query.key;
   if (typeof req.headers['x-cron-key'] === 'string') return req.headers['x-cron-key'];
   const auth = req.headers['authorization'];
   if (typeof auth === 'string' && auth.startsWith('Bearer ')) return auth.substring(7);

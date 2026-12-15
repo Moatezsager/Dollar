@@ -190,7 +190,7 @@ export function loadLatestRatesFromSupabase(): Promise<void> {
       if (timestamp > (Date.parse(rates.lastUpdated) || 0)) rates.lastUpdated = row.recorded_at;
     }
     await syncCheckRates("مزامنة Worker");
-    clearDbCache();
+    // Live observations arrive over Socket.IO; keep the shared history snapshot until its TTL.
     lastRatesFetchTime = Date.now();
     ratesRetryAt = 0;
   })().finally(() => { latestLoad = null; });

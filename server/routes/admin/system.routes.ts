@@ -3,7 +3,7 @@ import { readWeeklyHarvest } from '../../services/weekly-harvest.service';
 import { renderWeeklyHarvestImage } from '../../services/weekly-harvest-image.service';
 import { applyHarvestEdits, harvestSocialCaption } from '../../../shared/weeklyHarvest';
 import crypto from 'node:crypto';
-import { readAnalytics } from '../../services/analytics.service';
+import { readAnalytics, tripoliDaySqlRange } from '../../services/analytics.service';
 import { analyticsWriteHealth } from '../../services/analytics-tracking';
 import { db, supabase, supabaseAnonKey } from '../../db';
 import { appConfig } from '../../config';
@@ -125,7 +125,7 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
       const lastRateUpdate = Number.isFinite(Date.parse(rates.lastUpdated)) ? rates.lastUpdated : null;
       const minutesSinceLastScrape = lastRateUpdate
         ? Math.max(0, Math.floor((Date.now() - Date.parse(lastRateUpdate)) / 60000)) : null;
-      const todayStr = new Date(new Date().getTime() + 2 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const today = tripoliDaySqlRange(Date.now());
       
       let totalInstalls = 0;
       let installsToday = 0;
@@ -133,7 +133,7 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
         const installsRes = db.prepare('SELECT COUNT(*) as count FROM installs').get() as {count: number};
         if (installsRes) totalInstalls = installsRes.count;
         
-        const installsTodayRes = db.prepare('SELECT COUNT(*) as count FROM installs WHERE created_at LIKE ?').get(`${todayStr}%`) as {count: number};
+        const installsTodayRes = db.prepare('SELECT COUNT(*) as count FROM installs WHERE created_at >= ? AND created_at < ?').get(today.from, today.to) as {count: number};
         if (installsTodayRes) installsToday = installsTodayRes.count;
       } catch (err) {
         console.error("Error fetching install stats:", err);
@@ -145,7 +145,7 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
         const tgRes = db.prepare('SELECT count FROM telegram_counter WHERE id = 1').get() as {count: number} | undefined;
         if (tgRes && typeof tgRes.count === 'number') totalTelegramVisits = tgRes.count;
 
-        const tgTodayRes = db.prepare('SELECT COUNT(*) as count FROM telegram_visits WHERE is_bot = 0 AND created_at LIKE ?').get(`${todayStr}%`) as {count: number} | undefined;
+        const tgTodayRes = db.prepare('SELECT COUNT(*) as count FROM telegram_visits WHERE is_bot = 0 AND created_at >= ? AND created_at < ?').get(today.from, today.to) as {count: number} | undefined;
         if (tgTodayRes && typeof tgTodayRes.count === 'number') {
           telegramVisitsToday = tgTodayRes.count;
         }
@@ -273,8 +273,8 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
         const installsRes = db.prepare('SELECT COUNT(*) as count FROM installs').get() as {count: number};
         if (installsRes) totalInstalls = installsRes.count;
         
-        const todayStr = new Date(new Date().getTime() + 2 * 60 * 60 * 1000).toISOString().split('T')[0];
-        const installsTodayRes = db.prepare('SELECT COUNT(*) as count FROM installs WHERE created_at LIKE ?').get(`${todayStr}%`) as {count: number};
+        const today = tripoliDaySqlRange(Date.now());
+        const installsTodayRes = db.prepare('SELECT COUNT(*) as count FROM installs WHERE created_at >= ? AND created_at < ?').get(today.from, today.to) as {count: number};
         if (installsTodayRes) installsToday = installsTodayRes.count;
       } catch (err) {
         console.error("Error fetching install stats:", err);

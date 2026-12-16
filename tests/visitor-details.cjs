@@ -63,6 +63,11 @@ async function main() {
   assert.equal(details.visitorIp('1.2.3.4, 8.8.8.8', '127.0.0.1'), '8.8.8.8');
   assert.equal(details.visitorIp(undefined, '::ffff:127.0.0.1'), '127.0.0.1');
   assert.equal(details.visitorIp('https://example.com'), '');
+  // Client-set direct headers must never override the proxy chain: the
+  // service is not behind Cloudflare, so CF-Connecting-IP / X-Real-IP are
+  // spoofable and would fake location/network or burn the lookup budget.
+  assert.equal(details.visitorIp('1.2.3.4, 8.8.8.8', '127.0.0.1', '9.9.9.9'), '8.8.8.8');
+  assert.equal(details.visitorIp('8.8.8.8, 10.0.0.5', '127.0.0.1'), '8.8.8.8', 'internal private hop skipped');
   for (const ip of ['', 'bad', '127.0.0.1', '10.1.2.3', '172.31.0.1', '192.168.1.1', '100.64.0.1', '169.254.169.254', '::1', 'fc00::1', 'fe80::1', '::ffff:127.0.0.1', '2001:db8::1', '224.0.0.1']) await details.locateVisitor(ip);
   assert.equal(requests, 0, 'No private/reserved/invalid address leaves the server');
   const locations = await Promise.all([details.locateVisitor('8.8.8.8'), details.locateVisitor('8.8.8.8')]);
@@ -129,12 +134,14 @@ async function main() {
       { model: options.model || 'SM-S918B', platformVersion: '14.0.0', screenWidth: 1080, screenHeight: 2340,
         language: 'ar-LY', page: options.page || '/' }));
     socket.receivedPrices = []; socket.on('rates_update', data => socket.receivedPrices.push(data));
+    socket.onlineCounts = []; socket.on('online_count', data => socket.onlineCounts.push(data.count));
     await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect(); });
     await pause(30); return socket;
   }
   try {
     const publicLogs = [];
     const one = await client('device-one'); one.on('user_logs', data => publicLogs.push(data));
+    assert(one.onlineCounts.length >= 1 && one.onlineCounts[0] >= 1, 'online count sent on connect, no polling needed');
     await client('device-two');
     assert.equal(state.logs.length, 2, 'Separate devices sharing an IP/UA remain separate');
     assert.equal(state.logs[0].ip, '8.8.8.8'); assert.equal(state.logs[0].deviceModel, 'SM-S918B');
@@ -169,6 +176,11 @@ async function main() {
     assert.equal(roamedLog.currentPage, '/contact');
     roamed.emit('visitor_page', { page: '/admin' }); await pause(30);
     assert.equal(roamedLog.currentPage, '/contact', 'Unknown pages are rejected');
+    // Rapid page flipping is throttled per socket and cannot inflate views.
+    const viewsBefore = roamedLog.pageViews;
+    for (let i = 0; i < 20; i++) roamed.emit('visitor_page', { page: i % 2 ? '/about' : '/contact' });
+    await pause(30);
+    assert(roamedLog.pageViews - viewsBefore <= 1, 'visitor_page spam throttled');
     // No validated deviceId: live prices still flow, no device card is made,
     // and reconnecting cannot pile up duplicate ephemeral records.
     const noIdCount = state.logs.length;

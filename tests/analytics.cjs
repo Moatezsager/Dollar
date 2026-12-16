@@ -31,10 +31,14 @@ async function main() {
     } }] });
   const mod = new Module(path.join(process.cwd(), 'tests', 'analytics-isolated.cjs'), module); mod.filename = mod.id; mod.paths = module.paths;
   mod._compile(result.outputFiles[0].text, mod.filename);
-  const { summarizeAnalytics, analyticsWindow, readAnalytics, recordPageview, analyticsWriteHealth } = mod.exports;
+  const { summarizeAnalytics, analyticsWindow, tripoliDaySqlRange, readAnalytics, recordPageview, analyticsWriteHealth } = mod.exports;
   const now = Date.parse('2026-10-14T10:00:00Z');
   const event = (created_at, visitor_id = 'one', session_id = 'first') => ({ created_at, visitor_id, session_id, page_path: '/?secret=hidden', referrer: 'https://example.com/path?secret=x', device_type: 'Mobile' });
   assert.equal(new Date(analyticsWindow(1, now).start).toISOString(), '2026-10-13T22:00:00.000Z');
+  // "Today" bounds for UTC SQLite timestamps follow the Tripoli day.
+  assert.deepEqual(tripoliDaySqlRange(now), { from: '2026-10-13 22:00:00', to: '2026-10-14 22:00:00' });
+  assert.deepEqual(tripoliDaySqlRange(Date.parse('2026-10-14T23:30:00Z')),
+    { from: '2026-10-14 22:00:00', to: '2026-10-15 22:00:00' }, '01:30 Tripoli is already the next day');
   const summary = summarizeAnalytics([
     event('2026-10-13T22:00:00Z'), event('2026-10-14 01:00:00', 'one', 'second'),
     event('2026-10-14T02:00:00Z', 'two'), event('2026-10-13T03:00:00Z'),
@@ -72,16 +76,18 @@ async function main() {
   assert.equal(writes[0].referrer, 'https://example.com'); assert.equal(writes[0].os_name, 'iOS');
   assert.equal(await send(req), 204); assert.equal(writes.length, 1);
   assert.equal(await send({ ...req, body: { ...req.body, pagePath: '/admin' } }), 400);
+  // A device id valid for the socket log (8-100) is valid for analytics too.
+  assert.equal(await send({ ...req, body: { visitorId: 'dev-1234', sessionId: 'ses-1234', pagePath: '/terms', referrer: '' } }), 204);
   assert.equal(await send({ ...req, body: { ...req.body, visitorId: {} } }), 400);
   assert.equal(await send({ ...req, headers: { dnt: '1' } }), 204);
   assert.equal(await send({ ...req, headers: { 'sec-gpc': '1' } }), 204);
   assert.equal(await send({ ...req, headers: { 'user-agent': 'iPhone Googlebot' } }), 204);
   globalThis.__analytics.config.enableUserTracking = false;
-  await send({ ...req, body: { ...req.body, pagePath: '/api' } }); assert.equal(writes.length, 1);
+  await send({ ...req, body: { ...req.body, pagePath: '/api' } }); assert.equal(writes.length, 2);
   globalThis.__analytics.config.enableUserTracking = true; remoteFailure = true;
   await send({ ...req, body: { ...req.body, pagePath: '/about' } });
   assert.equal(analyticsWriteHealth.localOnly, 1);
-  assert.equal(localWrites.length, 2, 'Remote outage preserves local recording and exposes health warning');
+  assert.equal(localWrites.length, 3, 'Remote outage preserves local recording and exposes health warning');
   console.log('PASS: Tripoli dates, distinct visitors/sessions, growth, missing days, pagination, cap, coalesced cache, fallback, ingestion validation, privacy, bots and duplicate suppression.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

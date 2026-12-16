@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { io } from "socket.io-client";
 import { Rates, HistoryPoint, AppStatus, ToastItem } from "../types/rates";
-import { safeStorage } from "../utils/storage";
+import { safeStorage, getOrCreateDeviceId } from "../utils/storage";
 import { decodeData } from "../utils/security";
 import { processIncomingVersion } from "../utils/autoUpdater";
 import { logErrorToServer } from "../utils/logger";
@@ -314,28 +314,9 @@ export function useRatesData(options?: UseRatesDataOptions) {
     const connect = () => {
       try {
         // One stable first-party device identity shared by the socket log
-        // and page analytics: reuse whichever copy survives (localStorage
-        // keys, then a first-party cookie mirror for storage eviction).
-        // DNT/GPC: nothing is read, written or sent.
-        const validId = (value: string | null): value is string =>
-          typeof value === 'string' && /^[a-zA-Z0-9_-]{8,100}$/.test(value);
-        const cookieId = allowTracking
-          ? document.cookie.split('; ').find(part => part.startsWith('__deviceId='))?.slice('__deviceId='.length)
-          : null;
-        let deviceId = allowTracking
-          ? [safeStorage.getItem('__deviceId'), safeStorage.getItem('analytics_visitor'), cookieId ?? null].find(validId) ?? null
-          : null;
-        if (allowTracking && !deviceId) {
-          deviceId = crypto.randomUUID ? crypto.randomUUID()
-            : Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-        }
-        if (allowTracking && deviceId) {
-          safeStorage.setItem('__deviceId', deviceId);
-          safeStorage.setItem('analytics_visitor', deviceId);
-          try {
-            document.cookie = `__deviceId=${deviceId}; Path=/; Max-Age=${180 * 86400}; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
-          } catch { /* Cookie mirror is best-effort; localStorage remains. */ }
-        }
+        // and page analytics (see getOrCreateDeviceId). DNT/GPC: nothing
+        // is read, written or sent.
+        const deviceId = allowTracking ? getOrCreateDeviceId() : null;
         socket = io('/', {
           query: deviceId ? { deviceId } : {},
           auth: { tracking: allowTracking },
@@ -416,26 +397,15 @@ export function useRatesData(options?: UseRatesDataOptions) {
 
     connect();
 
-    // Fallback polling for online count
-    const pollInterval = setInterval(async () => {
-      try {
-        const res = await fetch('/api/stats/active');
-        if (res.ok) {
-          const data = await res.json();
-          setOnlineCount(data.count);
-        }
-      } catch (err) {
-        console.debug("Polling active users failed", err);
-      }
-    }, 30000);
-
+    // Online count arrives over the socket: the server sends it to each
+    // socket on connect and broadcasts changes. (A former 30-second poll
+    // of /api/stats/active hit a route that does not exist.)
     return () => {
       window.removeEventListener('visitor-page', onVisitorPage);
       if (socket) {
         socket.removeAllListeners();
         socket.disconnect();
       }
-      clearInterval(pollInterval);
     };
   }, []);
 

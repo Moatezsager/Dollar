@@ -18,12 +18,15 @@ export async function recordPageview(req: any, res: any) {
   const ua = String(req.headers['user-agent'] || '').slice(0, 512);
   if (appConfig.enableUserTracking === false || req.headers.dnt === '1' || req.headers['sec-gpc'] === '1' || /bot|crawler|spider|headless|preview/i.test(ua)) return res.sendStatus(204);
   const { visitorId, sessionId, pagePath, referrer } = req.body || {};
-  const validId = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_-]{16,80}$/.test(value);
+  // Same bounds as the socket deviceId, so one identity is valid on both.
+  const validId = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_-]{8,100}$/.test(value);
   if (!validId(visitorId) || !validId(sessionId) || !['/', '/api', '/contact', '/about', '/privacy', '/terms'].includes(pagePath)
     || (referrer !== undefined && (typeof referrer !== 'string' || referrer.length > 2048))) return res.sendStatus(400);
   const now = Date.now(), key = `${visitorId}:${sessionId}:${pagePath}`;
-  for (const [id, expires] of recent) if (expires <= now) recent.delete(id);
-  if (recent.has(key)) return res.sendStatus(204);
+  if ((recent.get(key) || 0) > now) return res.sendStatus(204);
+  // Prune expired keys only when the map is actually full, instead of
+  // scanning up to 10,000 entries on every pageview.
+  if (recent.size >= 10000) for (const [id, expires] of recent) if (expires <= now) recent.delete(id);
   if (recent.size >= 10000 || activeWrites >= 10) return res.status(429).set('Retry-After', '60').end();
   let source = '';
   try { const url = new URL(referrer); if (['https:', 'http:'].includes(url.protocol)) source = url.origin; } catch {}

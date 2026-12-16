@@ -8,12 +8,33 @@ import { db, supabase, supabaseAnonKey } from "../db";
 import { messageRateLimiter } from "../middleware/security";
 import { forwardVisitorMessageToTelegram } from "../services/social.service";
 import { visitorIp } from "../services/visitor-details.service";
+import { appConfig } from "../config";
 
 const router = express.Router();
 
+// Public write endpoints get their own tight per-IP limits on top of the
+// global API limiter: each accepted hit writes SQLite plus Supabase, so an
+// unbounded loop would fill the free tiers. Legit use is one install event
+// per device and an occasional Telegram click.
+const installLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false });
+const telegramClickLimiter = rateLimit({ windowMs: 60000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false });
+const trackingOptedOut = (req: express.Request) =>
+  appConfig.enableUserTracking === false || req.headers.dnt === '1' || req.headers['sec-gpc'] === '1';
+
 const spamKeywords = ['casino', 'viagra', 'crypto', 'bitcoin', 'investment', 'lottery', 'winner', 'sex', 'porn', 'nude', 'http://', 'https://'];
 
+// One counted visit per network address per five minutes: refreshing the
+// Telegram landing page (or looping the click endpoint) must not inflate
+// the counter or multiply Supabase writes. Bounded, pruned when full.
+const recentTelegramVisits = new Map<string, number>();
 export async function trackTelegramVisit(info: { ipHash: string; ua: string; ref: string; isBot: number }) {
+  const nowMs = Date.now();
+  if ((recentTelegramVisits.get(info.ipHash) || 0) > nowMs) return;
+  if (recentTelegramVisits.size >= 5000) {
+    for (const [hash, expires] of recentTelegramVisits) if (expires <= nowMs) recentTelegramVisits.delete(hash);
+    if (recentTelegramVisits.size >= 5000) return;
+  }
+  recentTelegramVisits.set(info.ipHash, nowMs + 5 * 60000);
   // 1. Update SQLite counter (for offline or local dev fallback)
   try {
     db.prepare(`UPDATE telegram_counter SET count = count + 1 WHERE id = 1`).run();
@@ -65,17 +86,23 @@ export async function trackTelegramVisit(info: { ipHash: string; ua: string; ref
 
 router.post("/messages", messageRateLimiter, async (req: express.Request, res: express.Response) => {
   try {
-    const { name, email, phone, message } = req.body;
-    
-    if (!email || !phone || !message) {
-      return res.status(400).json({ error: "جميع الحقول مطلوبة" });
+    const { name, email, phone, message } = req.body || {};
+
+    // Types and lengths are bounded before anything is stored locally,
+    // synced to Supabase or forwarded: non-string fields used to crash
+    // into a 500, and name/email/phone had no length cap at all.
+    const field = (value: unknown, max: number) =>
+      typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : null;
+    const cleanEmail = field(email, 254), cleanPhone = field(phone, 32), cleanMessage = field(message, 1000);
+    if (!cleanEmail || !cleanPhone || !cleanMessage || (name !== undefined && !field(name, 100))) {
+      return res.status(400).json({ error: "جميع الحقول مطلوبة وبأطوال معقولة" });
     }
 
     // Basic spam protection
-    const messageLower = message.toLowerCase();
+    const messageLower = cleanMessage.toLowerCase();
     const isSpam = spamKeywords.some(keyword => messageLower.includes(keyword));
-    
-    if (isSpam || message.length > 1000) {
+
+    if (isSpam) {
       return res.status(400).json({ error: "تم رفض الرسالة بسبب محتواها أو طولها." });
     }
 
@@ -84,35 +111,32 @@ router.post("/messages", messageRateLimiter, async (req: express.Request, res: e
     let messageId: number | bigint = 0;
     try {
       const stmt = db.prepare('INSERT INTO messages (name, email, phone, message) VALUES (?, ?, ?, ?)');
-      const info = stmt.run(visitorName, email, phone, message);
+      const info = stmt.run(visitorName, cleanEmail, cleanPhone, cleanMessage);
       messageId = info.lastInsertRowid;
     } catch (dbErr) {
       const fallbackStmt = db.prepare('INSERT INTO messages (email, phone, message) VALUES (?, ?, ?)');
-      const info = fallbackStmt.run(email, phone, message);
+      const info = fallbackStmt.run(cleanEmail, cleanPhone, cleanMessage);
       messageId = info.lastInsertRowid;
     }
 
-    const ip = visitorIp(req.headers['x-forwarded-for'], req.socket.remoteAddress, req.headers['cf-connecting-ip'] || req.headers['x-real-ip']);
-    const userAgent = (req.headers['user-agent'] as string) || '';
-    const referrer = (req.headers['referer'] as string) || (req.headers['referrer'] as string) || '';
+    const ip = visitorIp(req.headers['x-forwarded-for'], req.socket.remoteAddress);
+    const userAgent = String(req.headers['user-agent'] || '').slice(0, 500);
+    const referrer = String(req.headers['referer'] || req.headers['referrer'] || '').slice(0, 500);
     
     // Supabase Sync
     if (supabase) {
       supabase.from('visitor_messages').insert([{
         name: visitorName,
-        email,
-        phone,
-        message,
+        email: cleanEmail,
+        phone: cleanPhone,
+        message: cleanMessage,
         ip,
         user_agent: userAgent,
         status: 'new'
       }]).then(({ error }) => {
-        if (error) {
-          supabase?.from('visitor_logs').insert([{
-            ip_address: ip,
-            user_agent: userAgent
-          }]).then(() => {}, () => {});
-        }
+        // No fallback insert: visitor_logs has no retention and nothing
+        // reads it, so it only grew. The local copy above remains.
+        if (error) console.error('[Supabase] Visitor message sync error:', error.message);
       });
     }
 
@@ -120,9 +144,9 @@ router.post("/messages", messageRateLimiter, async (req: express.Request, res: e
     forwardVisitorMessageToTelegram({
       id: messageId,
       name: visitorName,
-      email,
-      phone,
-      message,
+      email: cleanEmail,
+      phone: cleanPhone,
+      message: cleanMessage,
       ip,
       userAgent,
       referrer
@@ -144,7 +168,7 @@ router.post("/messages", messageRateLimiter, async (req: express.Request, res: e
     res.json({ success: true, message: "تم إرسال رسالتك بنجاح. سيتم الرد عليك في أقل من 24 ساعة." });
   } catch (error: any) {
     console.error("Error saving message:", error);
-    res.status(500).json({ error: "حدث خطأ أثناء حفظ الرسالة", details: error.message || error.toString() });
+    res.status(500).json({ error: "حدث خطأ أثناء حفظ الرسالة" });
   }
 });
 
@@ -152,19 +176,18 @@ const analyticsCapacity = rateLimit({ windowMs: 60000, limit: 300, keyGenerator:
 const analyticsPerIP = rateLimit({ windowMs: 60000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false });
 router.post('/analytics/track', analyticsCapacity, analyticsPerIP, express.json({ limit: '4kb' }), recordPageview);
 
-router.post("/track/install", (req: express.Request, res: express.Response) => {
+router.post("/track/install", installLimiter, (req: express.Request, res: express.Response) => {
   try {
-    const { platform } = req.body;
-    const userAgent = req.headers['user-agent'] || '';
-    
-    const insert = db.prepare('INSERT INTO installs (platform, user_agent) VALUES (?, ?)');
-    insert.run(platform || 'unknown', userAgent);
-    
+    if (trackingOptedOut(req)) return res.json({ success: true });
+    const rawPlatform = req.body?.platform;
+    const platform = typeof rawPlatform === 'string' && /^[a-zA-Z0-9 _-]{1,40}$/.test(rawPlatform)
+      ? rawPlatform : 'unknown';
+    const userAgent = String(req.headers['user-agent'] || '').slice(0, 500);
+
+    db.prepare('INSERT INTO installs (platform, user_agent) VALUES (?, ?)').run(platform, userAgent);
+
     if (supabase && supabaseAnonKey && !supabaseAnonKey.includes('dummy')) {
-      supabase.from('installs').insert([{
-        platform: platform || 'unknown',
-        user_agent: userAgent
-      }]).then(({ error }) => {
+      supabase.from('installs').insert([{ platform, user_agent: userAgent }]).then(({ error }) => {
         if (error) console.error("[Supabase] Install sync error:", error.message);
       });
     }
@@ -172,24 +195,25 @@ router.post("/track/install", (req: express.Request, res: express.Response) => {
     res.json({ success: true });
   } catch (err: any) {
     console.error("Error tracking install:", err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false });
   }
 });
 
-router.post("/telegram-click", express.json(), express.text(), (req: express.Request, res: express.Response) => {
+router.post("/telegram-click", telegramClickLimiter, express.json(), express.text(), (req: express.Request, res: express.Response) => {
   try {
-    const ua = (req.headers['user-agent'] || '') as string;
+    if (trackingOptedOut(req)) return res.json({ success: true });
+    const ua = String(req.headers['user-agent'] || '').slice(0, 500);
     const isBot = /bot|crawler|spider|facebookexternalhit|facebookcatalog|meta|twitter|whatsapp|telegram|preview/i.test(ua) ? 1 : 0;
     let ref = '';
     if (typeof req.body === 'string') {
-      try { ref = JSON.parse(req.body)?.referrer || ''; } catch (e) {}
+      try { ref = String(JSON.parse(req.body)?.referrer || '').slice(0, 500); } catch (e) {}
     } else if (req.body && typeof req.body === 'object') {
-      ref = req.body.referrer || '';
+      ref = typeof req.body.referrer === 'string' ? req.body.referrer.slice(0, 500) : '';
     }
     if (!ref) {
-      ref = (req.headers['referer'] || req.headers['referrer'] || '') as string;
+      ref = String(req.headers['referer'] || req.headers['referrer'] || '').slice(0, 500);
     }
-    const ip = visitorIp(req.headers['x-forwarded-for'], req.socket?.remoteAddress, req.headers['cf-connecting-ip'] || req.headers['x-real-ip']);
+    const ip = visitorIp(req.headers['x-forwarded-for'], req.socket?.remoteAddress);
     const ipHash = crypto.createHash('sha256').update(ip + '_salt_tg').digest('hex').slice(0, 16);
 
     if (!isBot) {
@@ -198,17 +222,17 @@ router.post("/telegram-click", express.json(), express.text(), (req: express.Req
 
     res.json({ success: true });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false });
   }
 });
 
 // Non-API Telegram page and banner handlers
 export function handleTelegramPageRoute(req: express.Request, res: express.Response) {
   try {
-    const ua = (req.headers["user-agent"] || "") as string;
+    const ua = String(req.headers["user-agent"] || "").slice(0, 500);
     const isBot = /bot|crawler|spider|facebookexternalhit|facebookcatalog|meta|twitter|whatsapp|telegram|preview/i.test(ua) ? 1 : 0;
-    const ref = (req.headers["referer"] || req.headers["referrer"] || "") as string;
-    const ip = visitorIp(req.headers["x-forwarded-for"], req.socket?.remoteAddress, req.headers["cf-connecting-ip"] || req.headers["x-real-ip"]);
+    const ref = String(req.headers["referer"] || req.headers["referrer"] || "").slice(0, 500);
+    const ip = visitorIp(req.headers["x-forwarded-for"], req.socket?.remoteAddress);
     const ipHash = crypto.createHash("sha256").update(ip + "_salt_tg").digest("hex").slice(0, 16);
 
     const filePath = process.env.NODE_ENV === "production"
@@ -216,7 +240,7 @@ export function handleTelegramPageRoute(req: express.Request, res: express.Respo
       : path.join(process.cwd(), "public", "telegram.html");
     const hasHtml = fs.existsSync(filePath);
 
-    if (!hasHtml && !isBot) {
+    if (!hasHtml && !isBot && !trackingOptedOut(req)) {
       trackTelegramVisit({ ipHash, ua, ref, isBot });
     }
   } catch (dbErr) {

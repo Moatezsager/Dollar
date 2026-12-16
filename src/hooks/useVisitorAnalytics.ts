@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { safeStorage, safeSessionStorage } from '../utils/storage';
+import { safeSessionStorage, getOrCreateDeviceId } from '../utils/storage';
 
 export function useVisitorAnalytics(page: string) {
   useEffect(() => {
@@ -14,11 +14,9 @@ export function useVisitorAnalytics(page: string) {
       if (!crypto.randomUUID) return;
       const now = Date.now();
       const previous = Number(safeSessionStorage.getItem('analytics_active') || 0);
-      // Same stable device identity as the socket visitor log.
-      let visitorId = safeStorage.getItem('analytics_visitor') || safeStorage.getItem('__deviceId');
-      if (!visitorId || !/^[a-zA-Z0-9_-]{16,80}$/.test(visitorId)) { visitorId = crypto.randomUUID(); }
-      safeStorage.setItem('analytics_visitor', visitorId);
-      safeStorage.setItem('__deviceId', visitorId);
+      // Same stable device identity as the socket visitor log, resolved
+      // through the one shared helper (storage keys + cookie mirror).
+      const visitorId = getOrCreateDeviceId();
       let sessionId = safeSessionStorage.getItem('analytics_session');
       if (!sessionId || now - previous > 30 * 60000) { sessionId = crypto.randomUUID(); safeSessionStorage.setItem('analytics_session', sessionId); }
       safeSessionStorage.setItem('analytics_active', String(now));

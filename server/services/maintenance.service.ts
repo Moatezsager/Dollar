@@ -52,26 +52,32 @@ export const cleanupUserLogs = () => {
   }
 };
 
+/**
+ * Local SQLite retention, mirroring the cloud policies where the local copy
+ * is what the admin actually reads: analytics 60 days (the report needs
+ * 30 + previous 30; cloud keeps 90), messages 180 and installs 365 like
+ * Supabase, telegram_visits 90 (only today's count is read; the all-time
+ * total lives in telegram_counter). Installs and telegram_visits were
+ * previously never deleted locally and grew without bound.
+ */
+export const LOCAL_RETENTION = [
+  { table: 'analytics_events', days: 60 },
+  { table: 'messages', days: 180 },
+  { table: 'installs', days: 365 },
+  { table: 'telegram_visits', days: 90 },
+] as const;
+
 export const cleanupLocalDatabase = () => {
   try {
-    console.log("[Local DB] Running scheduled cleanup and VACUUM...");
-    
-    // Delete analytics older than 60 days
-    const analyticsResult = db.prepare(`
-      DELETE FROM analytics_events 
-      WHERE created_at < datetime('now', '-60 days')
-    `).run();
-    if (analyticsResult.changes > 0) {
-      console.log(`[Local DB] Deleted ${analyticsResult.changes} old analytics events.`);
-    }
-
-    // Delete messages older than 60 days
-    const messagesResult = db.prepare(`
-      DELETE FROM messages 
-      WHERE created_at < datetime('now', '-60 days')
-    `).run();
-    if (messagesResult.changes > 0) {
-      console.log(`[Local DB] Deleted ${messagesResult.changes} old messages.`);
+    let deleted = 0;
+    for (const { table, days } of LOCAL_RETENTION) {
+      const result = db.prepare(
+        `DELETE FROM ${table} WHERE created_at < datetime('now', '-${days} days')`
+      ).run();
+      deleted += result.changes;
+      if (result.changes > 0) {
+        console.log(`[Local DB] Deleted ${result.changes} old ${table} rows.`);
+      }
     }
 
     // Delete broadcast logs older than 45 days
@@ -79,10 +85,13 @@ export const cleanupLocalDatabase = () => {
       console.error("[Local DB] Error cleaning up broadcast logs:", err);
     });
 
-    // Run VACUUM to reclaim space
-    db.exec('VACUUM');
-    console.log("[Local DB] VACUUM completed successfully.");
-    
+    // VACUUM rewrites the whole file and blocks writers; only pay for it
+    // when something was actually deleted.
+    if (deleted > 0) {
+      db.exec('VACUUM');
+      console.log("[Local DB] VACUUM completed successfully.");
+    }
+
   } catch (error) {
     console.error("[Local DB] Error during cleanup:", error);
   }

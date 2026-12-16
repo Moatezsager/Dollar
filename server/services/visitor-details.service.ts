@@ -143,21 +143,15 @@ export function mergeVisitorLogs(logs: DeviceLogEntry[]): DeviceLogEntry[] {
     return merged;
   });
 }
-// Match the Web app's single trusted reverse-proxy hop, skipping internal private proxy add-ons (Render/Cloudflare)
-export function visitorIp(forwarded: unknown, remote: string = '', directHeader?: unknown): string {
-  // 1. Direct trusted proxy header if supplied (e.g. CF-Connecting-IP, X-Real-IP)
-  if (typeof directHeader === 'string' && directHeader.trim()) {
-    const direct = directHeader.split(',')[0].trim().replace(/^::ffff:(?=\d+\.)/i, '');
-    if (isIP(direct)) {
-      const v = isIP(direct);
-      const isPriv = v === 4 ? privateRanges.check(direct, 'ipv4') : (!globalV6.check(direct, 'ipv6') || privateRanges.check(direct, 'ipv6'));
-      if (!isPriv) return direct;
-    }
-  }
-
-  // 2. Comma-separated X-Forwarded-For chain:
+// Match the Web app's single trusted reverse-proxy hop (Render, trust
+// proxy = 1), skipping internal private proxy add-ons. Direct headers such
+// as CF-Connecting-IP / X-Real-IP are deliberately NOT trusted: this service
+// is not behind Cloudflare, so any client could set them and spoof its
+// location, network and message IP, or rotate fake IPs to burn the
+// geolocation budget. Revisit only if a CDN is actually put in front.
+export function visitorIp(forwarded: unknown, remote: string = ''): string {
   if (typeof forwarded === 'string' && forwarded.trim()) {
-    const list = forwarded.split(',').map(s => s.trim().replace(/^::ffff:(?=\d+\.)/i, '')).filter(s => isIP(s));
+    const list = forwarded.split(',').slice(-10).map(s => s.trim().replace(/^::ffff:(?=\d+\.)/i, '')).filter(s => isIP(s));
     if (list.length > 0) {
       // Find the rightmost public (non-private) IP in the chain to avoid internal load-balancer hops (Render/K8s/Docker)
       const publicIp = [...list].reverse().find(ip => {

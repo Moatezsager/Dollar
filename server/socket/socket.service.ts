@@ -111,6 +111,9 @@ export function initSocketIO(server: HttpServer): SocketIOServer {
   io.on('connection', (socket: any) => {
     const req = socket.request;
     onlineUsers++;
+    // The new socket gets the count immediately; the debounced broadcast
+    // alone could skip it when join/leave net out inside one window.
+    socket.emit('online_count', { count: onlineUsers });
     broadcastOnlineCount();
 
     // Send current app build signature to client for smart auto-updater
@@ -128,7 +131,7 @@ export function initSocketIO(server: HttpServer): SocketIOServer {
       }
     } catch (e) {}
 
-    const ip = visitorIp(req.headers['x-forwarded-for'], req.socket?.remoteAddress, req.headers['cf-connecting-ip'] || req.headers['x-real-ip']);
+    const ip = visitorIp(req.headers['x-forwarded-for'], req.socket?.remoteAddress);
     const ua = String(req.headers['user-agent'] || '').slice(0, 500);
     const suppliedId = socket.handshake?.query?.deviceId;
     // Only a validated, client-persisted deviceId identifies a device.
@@ -263,10 +266,16 @@ export function initSocketIO(server: HttpServer): SocketIOServer {
       });
       socket.emit('visitor_details_request');
       // SPA page changes after connect (known public paths only).
+      // Throttled per socket: alternating pages in a loop must not inflate
+      // pageViews or keep a record alive forever.
+      let lastPageAt = 0;
       socket.on('visitor_page', (data: unknown) => {
         if (!trackingAllowed() || !userLogs.includes(visitorLog)) return;
+        const nowMs = Date.now();
+        if (nowMs - lastPageAt < 1000) return;
         const page = normalizeVisitorPage((data as { page?: unknown })?.page);
         if (page && page !== visitorLog.currentPage) {
+          lastPageAt = nowMs;
           applyVisitorPage(visitorLog, page, new Date().toISOString());
           broadcastUserLogs();
         }

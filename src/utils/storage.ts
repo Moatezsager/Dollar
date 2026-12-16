@@ -123,3 +123,35 @@ function createSafeStorage(type: 'localStorage' | 'sessionStorage'): Storage {
 export const safeStorage = createSafeStorage('localStorage');
 export const safeSessionStorage = createSafeStorage('sessionStorage');
 export default safeStorage;
+
+/**
+ * One stable first-party device identity shared by the socket visitor log
+ * and page analytics. Both sides must resolve it through here: when they
+ * validated different lengths and only one read the cookie mirror, the same
+ * browser could flip between two device ids (duplicate cards, split
+ * pageviews). Callers gate on DNT/GPC first; nothing is read or written
+ * for opted-out visitors.
+ */
+export const isValidDeviceId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-zA-Z0-9_-]{8,100}$/.test(value);
+
+export function getOrCreateDeviceId(): string {
+  const cookieId = typeof document !== 'undefined'
+    ? document.cookie.split('; ').find(part => part.startsWith('__deviceId='))?.slice('__deviceId='.length)
+    : undefined;
+  let deviceId = [safeStorage.getItem('__deviceId'), safeStorage.getItem('analytics_visitor'), cookieId ?? null]
+    .find(isValidDeviceId) ?? null;
+  if (!deviceId) {
+    deviceId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID()
+      : Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+  }
+  safeStorage.setItem('__deviceId', deviceId);
+  safeStorage.setItem('analytics_visitor', deviceId);
+  try {
+    if (typeof document !== 'undefined') {
+      const secure = typeof location !== 'undefined' && location.protocol === 'https:' ? '; Secure' : '';
+      document.cookie = `__deviceId=${deviceId}; Path=/; Max-Age=${180 * 86400}; SameSite=Lax${secure}`;
+    }
+  } catch { /* Cookie mirror is best-effort; localStorage remains. */ }
+  return deviceId;
+}

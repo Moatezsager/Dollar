@@ -12,6 +12,17 @@ export function analyticsWindow(days: number, now: number) {
   return { start, previousStart: start - days * DAY, previousEnd: now - days * DAY };
 }
 
+/**
+ * SQLite `created_at` bounds for the current Africa/Tripoli day. Comparing
+ * a Tripoli date string with LIKE against UTC timestamps shifted "today"
+ * by two hours (00:00-02:00 Tripoli counted as yesterday and vice versa).
+ */
+export function tripoliDaySqlRange(now: number) {
+  const { start } = analyticsWindow(1, now);
+  const sql = (time: number) => new Date(time).toISOString().replace('T', ' ').slice(0, 19);
+  return { from: sql(start), to: sql(start + DAY) };
+}
+
 export function summarizeAnalytics(rows: any[], days: number, now: number, comparable: boolean) {
   const { start, previousStart, previousEnd } = analyticsWindow(days, now);
   const trend = Array.from({ length: days }, (_, i) => ({ date: dayKey(start + i * DAY), pageviews: 0, ids: new Set<string>() }));

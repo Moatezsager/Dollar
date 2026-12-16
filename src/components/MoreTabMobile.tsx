@@ -4,7 +4,7 @@ import {
   ChevronLeft, ArrowUpLeft, Code2, Info, ShieldAlert, Lock, Users, BookOpen,
 } from "lucide-react";
 import AppInstallUninstall from "./AppInstallUninstall";
-import { useI18n } from "../i18n";
+import { LanguageCard, useI18n } from "../i18n";
 
 interface MoreTabMobileProps {
   activeTab: string;
@@ -32,6 +32,8 @@ export const MoreTabMobile: React.FC<MoreTabMobileProps> = ({
           <p>Dinar Index Libya</p>
         </div>
       </div>
+
+      <LanguageCard className="more-language" />
 
       <section className="more-group" aria-labelledby="more-tools-heading">
         <h3 id="more-tools-heading">{t('secondary.more.tools')}</h3>

@@ -147,6 +147,16 @@
   .more-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; color: var(--muted-ink); font-size: 12px; flex-wrap: wrap; }
   .more-online { display: flex; align-items: center; gap: 6px; }
   .more-online svg { width: 16px; height: 16px; color: var(--positive); }
+  .language-card { padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+  .more-language { margin-top: 20px; }
+  .language-card-heading { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--muted-ink); margin-bottom: 12px; }
+  .language-card-heading svg { width: 20px; height: 20px; color: var(--official); flex-shrink: 0; }
+  .language-card-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .language-card-options button { min-height: 52px; padding: 8px 6px; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 15px; font-weight: 700; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); }
+  .language-card-options button:hover { border-color: var(--positive); }
+  .language-card-options button.is-active { background: var(--positive); border-color: var(--positive); color: var(--page); }
+  .language-card-options button svg { width: 16px; height: 16px; flex-shrink: 0; }
+  .language-card-options button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .settings-overlay { position: fixed; inset: 0; z-index: 150; display: flex; align-items: center; justify-content: center; padding: 12px; }
   .settings-backdrop { position: absolute; inset: 0; background: rgb(0 0 0 / 60%); }
   .settings-dialog { position: relative; width: 100%; max-width: 600px; max-height: calc(100dvh - 24px); display: flex; flex-direction: column; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 16px 64px rgb(0 0 0 / 24%); overflow: hidden; }

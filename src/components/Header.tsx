@@ -15,7 +15,7 @@ import {
   Clock,
 } from "lucide-react";
 import { ThemeToggle } from './ui/ThemeToggle';
-import { LanguageSwitcher, useI18n } from '../i18n';
+import { LanguageCard, useI18n } from '../i18n';
 
 interface HeaderProps {
   showSectionNav: boolean;
@@ -134,7 +134,6 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Header Action Icons */}
         <div className="header-actions flex items-center gap-1 sm:gap-2 shrink-0">
           <div className="header-theme"><ThemeToggle /></div>
-          <LanguageSwitcher />
 
           <div className="header-primary-tools">
           {/* Smart Search Button */}
@@ -192,6 +191,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className="header-more-panel absolute end-0 top-full mt-2 w-72 max-w-[calc(100vw-24px)] max-h-[calc(100dvh-160px)] rounded-lg bg-[#0a0f1d] border border-white/10 shadow-lg p-2 z-50 overflow-y-auto overscroll-contain"
                 >
                   <div className="flex flex-col gap-0.5">
+                    <LanguageCard className="mb-1" />
                     <div className="header-menu-sync flex items-center gap-2 px-3 py-3 text-xs text-zinc-400" aria-live="polite">
                       <Clock className="w-4 h-4" aria-hidden="true" />
                       <span>{t('header.lastSync')}</span>

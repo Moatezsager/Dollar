@@ -63,4 +63,11 @@ assert.strictEqual(detectLang('xx', null, []), 'ar', 'invalid saved ignored');
 assert.strictEqual(normalizeLang('ar-LY'), 'ar');
 assert.strictEqual(normalizeLang('FR_fr'), 'fr');
 
+// Language switcher lives in More, not the cramped header.
+const headerSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'Header.tsx'), 'utf8');
+const moreSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'MoreTabMobile.tsx'), 'utf8');
+assert.ok(!headerSrc.includes('<LanguageSwitcher'), 'header must not carry the compact switcher');
+assert.ok(headerSrc.includes('<LanguageCard'), 'header More menu carries the language card');
+assert.ok(moreSrc.includes('<LanguageCard'), 'mobile More tab carries the language card');
+
 console.log(`i18n: ${arKeys.length} keys complete in ar/en/fr, detection OK`);

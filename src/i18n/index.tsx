@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Check, Globe } from 'lucide-react';
 import { safeStorage } from '../utils/storage';
 import arMain from './locales/ar/main';
 import arSecondary from './locales/ar/secondary';
@@ -141,5 +142,32 @@ export function LanguageSwitcher({ className = '' }: { className?: string }) {
         </button>
       ))}
     </div>
+  );
+}
+
+/**
+ * Wide language card for the More tab/menu: full native names with a globe,
+ * discoverable by a visitor who does not read the current language.
+ * The heading always names all three languages for the same reason.
+ */
+export function LanguageCard({ className = '' }: { className?: string }) {
+  const { lang, setLang, t } = useI18n();
+  return (
+    <section className={`language-card ${className}`} aria-label={t('lang.label')}>
+      <div className="language-card-heading">
+        <Globe aria-hidden="true" />
+        <span>اللغة · Language · Langue</span>
+      </div>
+      <div className="language-card-options" role="group" aria-label={t('lang.label')}>
+        {LANGS.map(({ code, native }) => (
+          <button key={code} type="button" lang={code} onClick={() => setLang(code)}
+            aria-pressed={lang === code}
+            className={lang === code ? 'is-active' : ''}>
+            <span>{native}</span>
+            {lang === code && <Check aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }

@@ -5,7 +5,6 @@ import { usePriceFlash } from '../hooks/usePriceFlash';
 import { formatDistanceToNow } from 'date-fns';
 import { ar } from 'date-fns/locale';
 import { formatLibyaDate } from '../utils/rateHistory';
-import { formatMetalLastChanged } from '../utils/lastChangedLabel';
 
 interface RateCellProps {
   key?: string | number | null;
@@ -151,7 +150,7 @@ export const RateCell = ({
         {lastChangedDate && (
           <div className="flex items-center gap-1.5 text-slate-400 font-sans truncate text-[11px] sm:text-xs">
             <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span className="truncate">{decimals === 4 ? formatLibyaDate(lastChangedDate) : isGoldOrSilver ? formatMetalLastChanged(lastChangedDate) : cleanArabicDistance(formatDistanceToNow(new Date(lastChangedDate), { addSuffix: true, locale: ar }))}</span>
+            <span className="truncate">{decimals === 4 ? formatLibyaDate(lastChangedDate) : cleanArabicDistance(formatDistanceToNow(new Date(lastChangedDate), { addSuffix: true, locale: ar }))}</span>
           </div>
         )}
       </div>

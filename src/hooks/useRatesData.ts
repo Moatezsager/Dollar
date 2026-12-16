@@ -303,14 +303,39 @@ export function useRatesData(options?: UseRatesDataOptions) {
     let socket: any = null;
     let hasConnected = false;
     const allowTracking = navigator.doNotTrack !== '1' && !(navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl;
-    let deviceModel: Promise<string | undefined> | undefined;
+    let deviceHints: Promise<{ model?: string; platformVersion?: string }> | undefined;
+    const currentPage = () => (window as Window & { __visitorPage?: string }).__visitorPage || '/';
+    const onVisitorPage = (event: Event) => {
+      if (!allowTracking || !socket?.connected) return;
+      const page = (event as CustomEvent<string>).detail;
+      if (typeof page === 'string') socket.emit('visitor_page', { page });
+    };
+    window.addEventListener('visitor-page', onVisitorPage);
 
     const connect = () => {
       try {
-        let deviceId = allowTracking ? safeStorage.getItem('__deviceId') : null;
+        // One stable first-party device identity shared by the socket log
+        // and page analytics: reuse whichever copy survives (localStorage
+        // keys, then a first-party cookie mirror for storage eviction).
+        // DNT/GPC: nothing is read, written or sent.
+        const validId = (value: string | null): value is string =>
+          typeof value === 'string' && /^[a-zA-Z0-9_-]{8,100}$/.test(value);
+        const cookieId = allowTracking
+          ? document.cookie.split('; ').find(part => part.startsWith('__deviceId='))?.slice('__deviceId='.length)
+          : null;
+        let deviceId = allowTracking
+          ? [safeStorage.getItem('__deviceId'), safeStorage.getItem('analytics_visitor'), cookieId ?? null].find(validId) ?? null
+          : null;
         if (allowTracking && !deviceId) {
-          deviceId = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+          deviceId = crypto.randomUUID ? crypto.randomUUID()
+            : Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+        }
+        if (allowTracking && deviceId) {
           safeStorage.setItem('__deviceId', deviceId);
+          safeStorage.setItem('analytics_visitor', deviceId);
+          try {
+            document.cookie = `__deviceId=${deviceId}; Path=/; Max-Age=${180 * 86400}; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+          } catch { /* Cookie mirror is best-effort; localStorage remains. */ }
         }
         socket = io('/', {
           query: deviceId ? { deviceId } : {},
@@ -324,12 +349,21 @@ export function useRatesData(options?: UseRatesDataOptions) {
         socket.on('visitor_details_request', () => {
           if (!allowTracking) return;
           const uaData = (navigator as Navigator & { userAgentData?: {
-            getHighEntropyValues?: (keys: string[]) => Promise<{ model?: string }>
+            getHighEntropyValues?: (keys: string[]) => Promise<{ model?: string; platformVersion?: string }>
           } }).userAgentData;
-          if (!uaData?.getHighEntropyValues) return;
-          deviceModel ||= Promise.resolve().then(() => uaData.getHighEntropyValues!(['model'])).then(data => data.model).catch(() => undefined);
-          void deviceModel.then(model => {
-            if (socket?.connected && typeof model === 'string' && model.length <= 80 && model.trim()) socket.emit('visitor_device', { model });
+          deviceHints ||= uaData?.getHighEntropyValues
+            ? Promise.resolve().then(() => uaData.getHighEntropyValues!(['model', 'platformVersion'])).catch(() => ({}))
+            : Promise.resolve({});
+          void deviceHints.then(hints => {
+            if (!socket?.connected) return;
+            socket.emit('visitor_device', {
+              model: hints.model,
+              platformVersion: hints.platformVersion,
+              screenWidth: Math.round(window.screen?.width || 0),
+              screenHeight: Math.round(window.screen?.height || 0),
+              language: navigator.language || '',
+              page: currentPage()
+            });
           });
         });
         socket.on('connect', () => {
@@ -397,6 +431,7 @@ export function useRatesData(options?: UseRatesDataOptions) {
     }, 30000);
 
     return () => {
+      window.removeEventListener('visitor-page', onVisitorPage);
       if (socket) {
         socket.removeAllListeners();
         socket.disconnect();

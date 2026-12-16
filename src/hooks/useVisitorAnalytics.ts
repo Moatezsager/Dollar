@@ -4,14 +4,21 @@ import { safeStorage, safeSessionStorage } from '../utils/storage';
 export function useVisitorAnalytics(page: string) {
   useEffect(() => {
     if (navigator.doNotTrack === '1' || (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl) return;
+    // Tell the socket layer which public page this device is on now.
+    const pagePathNow = page === 'dashboard' ? '/' : `/${page}`;
+    (window as Window & { __visitorPage?: string }).__visitorPage = pagePathNow;
+    window.dispatchEvent(new CustomEvent('visitor-page', { detail: pagePathNow }));
     const controller = new AbortController();
     let deadline: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(() => {
       if (!crypto.randomUUID) return;
       const now = Date.now();
       const previous = Number(safeSessionStorage.getItem('analytics_active') || 0);
-      let visitorId = safeStorage.getItem('analytics_visitor');
-      if (!visitorId) { visitorId = crypto.randomUUID(); safeStorage.setItem('analytics_visitor', visitorId); }
+      // Same stable device identity as the socket visitor log.
+      let visitorId = safeStorage.getItem('analytics_visitor') || safeStorage.getItem('__deviceId');
+      if (!visitorId || !/^[a-zA-Z0-9_-]{16,80}$/.test(visitorId)) { visitorId = crypto.randomUUID(); }
+      safeStorage.setItem('analytics_visitor', visitorId);
+      safeStorage.setItem('__deviceId', visitorId);
       let sessionId = safeSessionStorage.getItem('analytics_session');
       if (!sessionId || now - previous > 30 * 60000) { sessionId = crypto.randomUUID(); safeSessionStorage.setItem('analytics_session', sessionId); }
       safeSessionStorage.setItem('analytics_active', String(now));

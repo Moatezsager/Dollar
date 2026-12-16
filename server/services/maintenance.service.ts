@@ -3,10 +3,15 @@ import { lastBroadcastState } from "./social.service";
 import { cleanupOldBroadcastLogs } from "./broadcastLog.service";
 import { clearDbCache, cleanupOldData } from "./db.service";
 import { DeviceLogEntry } from "../types";
+import { mergeVisitorLogs } from "./visitor-details.service";
 
 export let userLogs: DeviceLogEntry[] = [];
 
 export function getUserLogs(): DeviceLogEntry[] {
+  // Read-time dedupe, in place so the socket layer keeps the same array:
+  // one card per deviceId however duplicates accumulated.
+  const merged = mergeVisitorLogs(userLogs);
+  if (merged.length !== userLogs.length) userLogs.splice(0, userLogs.length, ...merged);
   return userLogs;
 }
 
@@ -40,7 +45,8 @@ export const monitorMemory = () => {
 export const cleanupUserLogs = () => {
   const twentyFourHoursAgo = Date.now() - (24 * 60 * 60 * 1000);
   const initialCount = userLogs.length;
-  userLogs = userLogs.filter(log => new Date(log.timestamp).getTime() > twentyFourHoursAgo);
+  userLogs = userLogs.filter(log => log.isOnline ||
+    new Date(log.last_active || log.timestamp).getTime() > twentyFourHoursAgo);
   if (userLogs.length !== initialCount) {
     console.log(`[Cleanup] Removed ${initialCount - userLogs.length} old user logs.`);
   }

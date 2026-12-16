@@ -23,7 +23,7 @@ async function main() {
   const details = fixture(async (url, options) => {
     requests++; assert(url.startsWith('https://ipwho.is/')); assert(options.signal); assert.equal(options.redirect, 'error');
     if (fail) throw Error('fixture offline');
-    return { ok: true, status: 200, json: async () => ({ success: true, country: 'Libya', city: 'Tripoli' }) };
+    return { ok: true, status: 200, json: async () => ({ success: true, country: 'Libya', country_code: 'LY', region: 'Tripoli District', city: 'Tripoli', connection: { isp: 'Libya Telecom', org: 'LTT', asn: 212238 } }) };
   });
   const reduced = details.describeVisitor(android);
   assert.equal(reduced.deviceModel, ''); assert(!reduced.os.includes('10')); assert.equal(reduced.deviceType, 'Mobile');
@@ -32,6 +32,33 @@ async function main() {
   assert(iphone.os.startsWith('iOS')); assert.equal(iphone.deviceName, 'Apple iPhone');
   assert(details.describeVisitor(android + ' OPR/90.0').browser.startsWith('Opera'));
   assert.equal(details.describeVisitor('').deviceType, 'Unknown');
+  const hinted = details.describeVisitor(android, { 'sec-ch-ua-model': '"SM-S918B"', 'sec-ch-ua-platform': '"Android"',
+    'sec-ch-ua-platform-version': '"14.0.0"', 'sec-ch-ua-mobile': '?1', 'accept-language': 'ar-LY,ar;q=0.9' });
+  assert.equal(hinted.deviceModel, 'SM-S918B'); assert.equal(hinted.os, 'Android 14'); assert.equal(hinted.osVersion, '14');
+  assert.equal(hinted.language, 'ar-LY'); assert.equal(hinted.browserName, 'Mobile Chrome'); assert(hinted.browserVersion.startsWith('130'));
+  const samsung = details.describeVisitor(android.replace('Android 10; K', 'Android 14; SM-S918B'));
+  assert.equal(samsung.deviceVendor, 'Samsung'); assert.equal(samsung.osName, 'Android');
+  const win11 = details.describeVisitor('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',
+    { 'sec-ch-ua-platform': '"Windows"', 'sec-ch-ua-platform-version': '"15.0.0"' });
+  assert.equal(win11.os, 'Windows 11'); assert.equal(win11.deviceType, 'Desktop');
+  // Duplicate records for one deviceId merge; distinct ids never do.
+  const merged = details.mergeVisitorLogs([
+    { deviceId: 'dev-a', deviceName: 'جهاز Android', deviceModel: '', visits: 3, connections: 4, isOnline: false,
+      firstVisit: '2026-12-10T10:00:00.000Z', timestamp: '2026-12-10T10:00:00.000Z', last_active: '2026-12-10T11:00:00.000Z',
+      pages: [{ path: '/', views: 2, lastSeenAt: '2026-12-10T11:00:00.000Z' }] },
+    { deviceId: 'dev-a', deviceName: 'SM-S918B', deviceModel: 'SM-S918B', modelSource: 'browser', visits: 2, connections: 3, isOnline: true,
+      firstVisit: '2026-12-12T10:00:00.000Z', timestamp: '2026-12-12T10:00:00.000Z', last_active: '2026-12-12T10:05:00.000Z',
+      currentPage: '/about', pages: [{ path: '/', views: 1, lastSeenAt: '2026-12-12T10:00:00.000Z' },
+        { path: '/about', views: 1, lastSeenAt: '2026-12-12T10:05:00.000Z' }] },
+    { deviceId: 'dev-b', visits: 1, connections: 1, timestamp: '2026-12-12T10:00:00.000Z', last_active: '2026-12-12T10:00:00.000Z' }
+  ]);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].visits, 5); assert.equal(merged[0].connections, 7);
+  assert.equal(merged[0].firstVisit, '2026-12-10T10:00:00.000Z');
+  assert.equal(merged[0].deviceModel, 'SM-S918B'); assert.equal(merged[0].isOnline, true);
+  assert.equal(merged[0].pageViews, 4); assert.equal(merged[0].currentPage, '/about');
+  assert.equal(details.normalizeVisitorPage('/about'), '/about');
+  assert.equal(details.normalizeVisitorPage('/admin'), null);
   assert.equal(details.describeVisitor(android + ' Googlebot').deviceType, 'Bot');
   assert.equal(details.visitorIp('1.2.3.4, 8.8.8.8', '127.0.0.1'), '8.8.8.8');
   assert.equal(details.visitorIp(undefined, '::ffff:127.0.0.1'), '127.0.0.1');
@@ -40,6 +67,15 @@ async function main() {
   assert.equal(requests, 0, 'No private/reserved/invalid address leaves the server');
   const locations = await Promise.all([details.locateVisitor('8.8.8.8'), details.locateVisitor('8.8.8.8')]);
   assert.equal(requests, 1); assert.equal(locations[0].locationStatus, 'approximate');
+  assert.equal(locations[0].locationAccuracy, 'city'); assert.equal(locations[0].locationCity, 'Tripoli');
+  assert.equal(locations[0].locationRegion, 'Tripoli District'); assert.equal(locations[0].locationCountryCode, 'LY');
+  assert.equal(locations[0].networkProvider, 'Libya Telecom'); assert.equal(locations[0].networkAsn, 'AS212238');
+  const countryOnly = fixture(async () => ({ ok: true, status: 200,
+    json: async () => ({ success: true, country: 'Libya', country_code: 'LY', region: '', city: '' }) }));
+  const countryLocation = await countryOnly.locateVisitor('8.8.4.4');
+  assert.equal(countryLocation.locationAccuracy, 'country'); assert.equal(countryLocation.locationCity, '');
+  const localLocation = await countryOnly.locateVisitor('192.168.1.5');
+  assert.equal(localLocation.locationAccuracy, 'local');
   await details.locateVisitor('8.8.8.8'); assert.equal(requests, 1);
   fail = true; assert.equal((await details.locateVisitor('1.1.1.1')).locationStatus, 'unavailable');
   await details.locateVisitor('1.1.1.1'); assert.equal(requests, 2, 'Failures also cached');
@@ -61,7 +97,8 @@ async function main() {
   console.log('PASS device parsing, reduced-UA honesty, proxy IP, private addresses, HTTPS, caching, concurrency and quota limits');
 
   const state = { config: { enableUserTracking: true, terms: [] }, logs: [], lookups: [], rates: { parallel: { USD: 10 }, official: { USD: 6 }, lastUpdated: new Date().toISOString() } };
-  global.__visitorFixture = { ...state, describeVisitor: details.describeVisitor, visitorIp: details.visitorIp };
+  global.__visitorFixture = { ...state, describeVisitor: details.describeVisitor, visitorIp: details.visitorIp,
+    mergeVisitorLogs: details.mergeVisitorLogs, applyVisitorPage: details.applyVisitorPage, normalizeVisitorPage: details.normalizeVisitorPage };
   const mocks = {
     config: 'export const appConfig = globalThis.__visitorFixture.config; export const getAdminSafeConfig = () => ({ ...appConfig });',
     'maintenance.service': 'export const userLogs = globalThis.__visitorFixture.logs;',
@@ -70,8 +107,9 @@ async function main() {
     helpers: 'export const obfuscateData = value => value;',
     auth: "export const isAdminTokenValid = token => token === 'fixture-admin';",
     'push.service': 'export const queueRatePush = () => {};',
-    'visitor-details.service': `export const {describeVisitor,visitorIp} = globalThis.__visitorFixture;
-      export async function locateVisitor(ip) { globalThis.__visitorFixture.lookups.push(ip); await new Promise(r=>setTimeout(r,5)); return {location:ip,locationStatus:'approximate'}; }`
+    'visitor-details.service': `export const {describeVisitor,visitorIp,mergeVisitorLogs,applyVisitorPage,normalizeVisitorPage} = globalThis.__visitorFixture;
+      export async function locateVisitor(ip) { globalThis.__visitorFixture.lookups.push(ip); await new Promise(r=>setTimeout(r,5));
+        return {location:ip,locationStatus:'approximate',locationAccuracy:'city',locationCity:'Tripoli',locationRegion:'',locationCountry:'Libya',locationCountryCode:'LY',networkProvider:'Fixture ISP',networkAsn:'AS1'}; }`
   };
   const built = await build({ entryPoints: ['server/socket/socket.service.ts'], bundle: true, platform: 'node', format: 'cjs', packages: 'external', write: false,
     plugins: [{ name: 'isolate', setup(p) {
@@ -84,9 +122,12 @@ async function main() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + server.address().port;
   async function client(id, options = {}) {
-    const socket = connect(url, { autoConnect: false, transports: ['websocket'], query: { deviceId: id },
-      extraHeaders: { 'user-agent': android, 'x-forwarded-for': '1.2.3.4, 8.8.8.8', ...options.headers }, auth: options.auth || {} });
-    clients.push(socket); socket.on('visitor_details_request', () => socket.emit('visitor_device', { model: options.model || 'SM-S918B' }));
+    const socket = connect(url, { autoConnect: false, transports: ['websocket'], query: id ? { deviceId: id } : {},
+      extraHeaders: { 'user-agent': android, 'accept-language': 'ar-LY,ar;q=0.9',
+        'x-forwarded-for': options.ip || '1.2.3.4, 8.8.8.8', ...options.headers }, auth: options.auth || {} });
+    clients.push(socket); socket.on('visitor_details_request', () => socket.emit('visitor_device',
+      { model: options.model || 'SM-S918B', platformVersion: '14.0.0', screenWidth: 1080, screenHeight: 2340,
+        language: 'ar-LY', page: options.page || '/' }));
     socket.receivedPrices = []; socket.on('rates_update', data => socket.receivedPrices.push(data));
     await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect(); });
     await pause(30); return socket;
@@ -97,7 +138,14 @@ async function main() {
     await client('device-two');
     assert.equal(state.logs.length, 2, 'Separate devices sharing an IP/UA remain separate');
     assert.equal(state.logs[0].ip, '8.8.8.8'); assert.equal(state.logs[0].deviceModel, 'SM-S918B');
-    await client('device-one'); assert.equal(state.logs.length, 2); assert.equal(state.logs.find(l => l.deviceId === 'device-one').visits, 2);
+    const firstVisit = state.logs.find(l => l.deviceId === 'device-one').firstVisit;
+    await client('device-one'); assert.equal(state.logs.length, 2);
+    const deviceOne = state.logs.find(l => l.deviceId === 'device-one');
+    assert.equal(deviceOne.visits, 1, 'Second tab/reconnect is a connection, not a new visit');
+    assert.equal(deviceOne.connections, 2); assert.equal(deviceOne.firstVisit, firstVisit);
+    assert.equal(deviceOne.os, 'Android 14'); assert.equal(deviceOne.language, 'ar-LY');
+    assert.equal(deviceOne.screenWidth, 1080); assert.equal(deviceOne.currentPage, '/');
+    assert.equal(deviceOne.locationAccuracy, 'city'); assert.equal(deviceOne.networkProvider, 'Fixture ISP');
     one.disconnect(); await pause(30); assert.equal(state.logs.find(l => l.deviceId === 'device-one').isOnline, true, 'Other tab remains online');
     const lookups = state.lookups.length;
     for (const options of [{ auth: { tracking: false } }, { headers: { dnt: '1' } }, { headers: { 'sec-gpc': '1' } }]) {
@@ -109,7 +157,41 @@ async function main() {
     await client('invalid-model', { model: '<img src=x onerror=alert(1)>' });
     assert.equal(state.logs[0].deviceModel, '');
     assert.equal(publicLogs.length, 0, 'No admin room: visitor logs are never broadcast');
+    // Same device from a different IP/session stays one record.
+    const beforeIpChange = state.logs.length;
+    const roamed = await client('device-one', { ip: '9.9.9.9', page: '/about' });
+    assert.equal(state.logs.length, beforeIpChange, 'IP change must not duplicate the device');
+    const roamedLog = state.logs.find(l => l.deviceId === 'device-one');
+    assert.equal(roamedLog.ip, '9.9.9.9'); assert.equal(roamedLog.firstVisit, firstVisit);
+    assert.equal(roamedLog.currentPage, '/about');
+    assert(roamedLog.pages.some(p => p.path === '/about' && p.views >= 1));
+    roamed.emit('visitor_page', { page: '/contact' }); await pause(30);
+    assert.equal(roamedLog.currentPage, '/contact');
+    roamed.emit('visitor_page', { page: '/admin' }); await pause(30);
+    assert.equal(roamedLog.currentPage, '/contact', 'Unknown pages are rejected');
+    // No validated deviceId: live prices still flow, no device card is made,
+    // and reconnecting cannot pile up duplicate ephemeral records.
+    const noIdCount = state.logs.length;
+    const anon = await client(undefined); assert(anon.receivedPrices.length);
+    const anonAgain = await client('x'); assert(anonAgain.receivedPrices.length);
+    assert.equal(state.logs.length, noIdCount, 'Ephemeral socket ids never become device records');
+    // Pre-existing duplicates for one device collapse on its next connect,
+    // preserving earliest first visit and summed counters.
+    const oldIso = new Date(Date.now() - 2 * 3600000).toISOString();
+    state.logs.push(
+      { id: 'legacy-dup', deviceId: 'legacy-dup', ip: '8.8.8.8', userAgent: android, deviceType: 'Mobile',
+        deviceName: 'جهاز Android', deviceModel: '', timestamp: oldIso, last_active: oldIso, firstVisit: oldIso,
+        visits: 3, connections: 4, isOnline: false, pages: [{ path: '/', views: 2, lastSeenAt: oldIso }] },
+      { id: 'legacy-dup', deviceId: 'legacy-dup', ip: '8.8.8.8', userAgent: android, deviceType: 'Mobile',
+        deviceName: 'SM-S918B', deviceModel: 'SM-S918B', timestamp: oldIso, last_active: oldIso, firstVisit: oldIso,
+        visits: 2, connections: 3, isOnline: false, pages: [] });
+    await client('legacy-dup');
+    const legacy = state.logs.filter(l => l.deviceId === 'legacy-dup');
+    assert.equal(legacy.length, 1, 'Legacy duplicates merged into one card');
+    assert.equal(legacy[0].visits, 6, 'Summed visits plus the new session after 2h away');
+    assert.equal(legacy[0].connections, 8); assert.equal(legacy[0].firstVisit, oldIso);
     console.log('PASS real Socket.IO: no log broadcast, DNT/GPC/config opt-out, live rates, same-IP devices, multiple tabs, validated model');
+    console.log('PASS identity: IP/session change keeps one record, no-id sockets make no card, legacy duplicates merge, pages/screen/language recorded');
   } finally { clients.forEach(s => s.disconnect()); await new Promise(resolve => io.close(resolve)); delete global.__visitorFixture; }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

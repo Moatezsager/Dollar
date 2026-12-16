@@ -84,7 +84,20 @@ export function createAdminConfigRouter(deps: AdminConfigDeps): express.Router {
   // User tracking
   router.get('/tracking/logs', (req: express.Request, res: express.Response) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json({ success: true, logs: deps.getUserLogs(), capturedAt: new Date().toISOString(), trackingEnabled: appConfig.enableUserTracking });
+    // Stable contract: one merged record per deviceId; ISO timestamps plus
+    // epoch-millisecond twins (*At) for numeric parsers. See DeviceLogEntry.
+    const epoch = (value?: string) => {
+      const parsed = Date.parse(value || '');
+      return Number.isFinite(parsed) ? parsed : null;
+    };
+    const logs = deps.getUserLogs().map(log => ({
+      ...log,
+      firstVisitAt: epoch(log.firstVisit),
+      lastVisitAt: epoch(log.lastVisit),
+      lastActiveAt: epoch(log.last_active),
+      timestampAt: epoch(log.timestamp)
+    }));
+    res.json({ success: true, logs, capturedAt: new Date().toISOString(), trackingEnabled: appConfig.enableUserTracking });
   });
 
   router.post('/tracking/toggle', async (req: express.Request, res: express.Response) => {

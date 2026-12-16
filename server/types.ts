@@ -96,6 +96,18 @@ export interface LiveFeedMessage {
   error?: string;
 }
 
+export interface VisitorPageEntry {
+  path: string;
+  views: number;
+  lastSeenAt: string;
+}
+
+/**
+ * One record per validated client deviceId (see tracking/logs contract).
+ * Timestamps are ISO strings; the `*At` twins are epoch milliseconds for
+ * consumers that parse numbers. Location is IP-based, never GPS:
+ * `locationAccuracy` says how precise it honestly is.
+ */
 export interface DeviceLogEntry {
   id: string;
   deviceId: string;
@@ -105,13 +117,36 @@ export interface DeviceLogEntry {
   deviceType: string;
   deviceName: string;
   deviceModel?: string;
+  deviceVendor?: string;
   modelSource?: 'browser';
   location?: string;
   locationStatus?: 'pending' | 'approximate' | 'local' | 'unavailable' | 'limited';
+  locationAccuracy?: 'city' | 'country' | 'local' | 'unavailable' | 'limited' | 'pending';
+  locationCountry?: string;
+  locationCountryCode?: string;
+  locationRegion?: string;
+  locationCity?: string;
+  networkProvider?: string;
+  networkAsn?: string;
   os?: string;
+  osName?: string;
+  osVersion?: string;
   browser?: string;
+  browserName?: string;
+  browserVersion?: string;
+  language?: string;
+  screenWidth?: number | null;
+  screenHeight?: number | null;
+  /** Socket connections (tabs/reconnects included). */
+  connections?: number;
+  /** Sessions: a connect after 30+ minutes away, or the first ever. */
   visits?: number;
+  pageViews?: number;
+  currentPage?: string | null;
+  pages?: VisitorPageEntry[];
   firstVisit?: string;
+  lastVisit?: string;
   isOnline?: boolean;
+  activeSockets?: number;
   last_active?: string;
 }

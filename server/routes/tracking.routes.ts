@@ -109,8 +109,10 @@ router.post("/messages", messageRateLimiter, async (req: express.Request, res: e
     // into a 500, and name/email/phone had no length cap at all.
     const field = (value: unknown, max: number) =>
       typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : null;
-    const cleanEmail = field(email, 254), cleanPhone = field(phone, 32), cleanMessage = field(message, 1000);
-    if (!cleanEmail || !cleanPhone || !cleanMessage || (name !== undefined && !field(name, 100))) {
+    const cleanEmail = field(email, 254), cleanPhone = field(phone, 40), cleanMessage = field(message, 1000);
+    // Name is optional: the form always sends it, empty when left blank.
+    const nameInvalid = name !== undefined && name !== null && !(typeof name === 'string' && name.length <= 100);
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || !cleanPhone || !cleanMessage || nameInvalid) {
       return res.status(400).json({ error: "جميع الحقول مطلوبة وبأطوال معقولة" });
     }
 
@@ -181,7 +183,7 @@ router.post("/messages", messageRateLimiter, async (req: express.Request, res: e
       }
     });
     
-    res.json({ success: true, message: "تم إرسال رسالتك بنجاح. سيتم الرد عليك في أقل من 24 ساعة." });
+    res.json({ success: true, message: "تم إرسال رسالتك بنجاح. سنراجعها، وقد نتواصل معك عبر البيانات التي أرسلتها." });
   } catch (error: any) {
     console.error("Error saving message:", error);
     res.status(500).json({ error: "حدث خطأ أثناء حفظ الرسالة" });

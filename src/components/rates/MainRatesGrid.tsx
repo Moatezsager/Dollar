@@ -47,13 +47,6 @@ interface MainRatesGridProps {
   prevOfficialUsdRate: number;
   officialUsdFlash: 'up' | 'down' | null;
   officialUsdLastChanged?: string;
-  usd24hStats: {
-    high: number;
-    low: number;
-    avg: number;
-    changePercent: number;
-  };
-  usdSparklineData: { time: string; value: number }[];
   expandedSections: Record<string, boolean>;
   toggleSection: (sectionId: string) => void;
   setSelectedRate: (rate: { code: string; name: string; market: 'official' | 'parallel' } | null) => void;
@@ -81,8 +74,6 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
   prevOfficialUsdRate,
   officialUsdFlash,
   officialUsdLastChanged,
-  usd24hStats,
-  usdSparklineData,
   expandedSections,
   toggleSection,
   setSelectedRate,
@@ -100,10 +91,10 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
   };
 
   const getShortTimeAgo = (dateStr?: string) => {
-    if (!dateStr) return 'منذ ثوانٍ';
+    if (!dateStr) return 'غير متاح';
     try {
       const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return 'منذ ثوانٍ';
+      if (isNaN(d.getTime())) return 'غير متاح';
       const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
       if (diffSec < 45) return `منذ ${diffSec < 5 ? 'ثوانٍ' : `${diffSec} ث`}`;
       const diffMin = Math.floor(diffSec / 60);
@@ -119,7 +110,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
       if (diffDays === 2) return 'منذ يومين';
       return `منذ ${diffDays} ي`;
     } catch {
-      return 'منذ ثوانٍ';
+      return 'غير متاح';
     }
   };
 
@@ -187,7 +178,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
           <div className="flex items-center gap-1 text-[11px] sm:text-xs text-slate-400 font-medium truncate">
             <Clock className="w-3 h-3 text-emerald-400/90 shrink-0" />
             <span className="text-slate-400">آخر تحديث:</span>
-            <span className="text-slate-200 font-bold">{rates?.lastUpdated ? cleanArabicDistance(formatDistanceToNow(new Date(rates.lastUpdated), { addSuffix: true, locale: ar })) : 'منذ قليل'}</span>
+            <span className="text-slate-200 font-bold">{rates?.lastUpdated ? cleanArabicDistance(formatDistanceToNow(new Date(rates.lastUpdated), { addSuffix: true, locale: ar })) : 'غير متاح'}</span>
           </div>
         </div>
 
@@ -202,7 +193,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
       <div className="primary-rates dollar-cards grid grid-cols-2 gap-2.5 sm:gap-3">
         {/* 1. كرت الموازي (كاش) */}
         {(() => {
-          const rawDiff = usdRate - prevUsdRate;
+          const rawDiff = prevUsdRate > 0 ? usdRate - prevUsdRate : 0;
           const isUp = rawDiff >= 0.005;
           const isDown = rawDiff <= -0.005;
           const isChange = isUp || isDown;
@@ -278,7 +269,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
 
         {/* 2. كرت المصارف (صكوك) */}
         {(() => {
-          const rawDiff = usdChecksRate - prevUsdChecksRate;
+          const rawDiff = prevUsdChecksRate > 0 ? usdChecksRate - prevUsdChecksRate : 0;
           const isUp = rawDiff >= 0.005;
           const isDown = rawDiff <= -0.005;
           const isChange = isUp || isDown;
@@ -351,7 +342,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
 
         {/* 3. كرت المركزي (رسمي) */}
         {(() => {
-          const rawDiff = (Math.round(officialUsdRate * 10000) - Math.round(prevOfficialUsdRate * 10000)) / 10000;
+          const rawDiff = prevOfficialUsdRate > 0 ? (Math.round(officialUsdRate * 10000) - Math.round(prevOfficialUsdRate * 10000)) / 10000 : 0;
           const isUp = rawDiff > 0;
           const isDown = rawDiff < 0;
           const isChange = isUp || isDown;
@@ -428,7 +419,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
               <RateCell
                 term={euro}
                 rate={rates.parallel?.EUR || 0}
-                prevRate={rates.previousParallel?.EUR || rates.parallel?.EUR || 0}
+                prevRate={rates.previousParallel?.EUR || 0}
                 trend={trends24h.EUR?.parallel}
                 lastChangedDate={rates.lastChanged?.parallel?.EUR || rates.lastUpdated}
                 onClick={() => setSelectedRate({ code: 'EUR', name: euro.name, market: 'parallel' })}
@@ -509,7 +500,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
               .slice(0, expandedSections.foreign ? undefined : 6)
               .map(term => {
                 const rate = rates?.parallel[term.id] || 0;
-                const prevRate = rates?.previousParallel?.[term.id] || rate;
+                const prevRate = rates?.previousParallel?.[term.id] || 0;
                 return (
                   <RateCell
                     key={`parallel-${term.id}`}
@@ -552,7 +543,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
                 .slice(0, expandedSections.checks ? undefined : 5)
                 .map(term => {
                 const rate = rates?.parallel[term.id] || 0;
-                const prevRate = rates?.previousParallel?.[term.id] || rate;
+                const prevRate = rates?.previousParallel?.[term.id] || 0;
 
                 return (
                   <RateCell
@@ -594,7 +585,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
                 .slice(0, expandedSections.transfers ? undefined : 5)
                 .map(term => {
                 const rate = rates?.parallel[term.id] || 0;
-                const prevRate = rates?.previousParallel?.[term.id] || rate;
+                const prevRate = rates?.previousParallel?.[term.id] || 0;
 
                 return (
                   <RateCell
@@ -638,7 +629,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
               .slice(0, expandedSections.official ? undefined : 6)
               .map(currency => {
               const rate = rates?.official[currency.code] || 0;
-              const prevRate = rates?.previousOfficial?.[currency.code] || rate;
+              const prevRate = rates?.previousOfficial?.[currency.code] || 0;
 
               return (
                 <RateCell

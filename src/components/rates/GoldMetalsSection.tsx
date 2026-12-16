@@ -56,7 +56,7 @@ export const GoldMetalsSection: React.FC<GoldMetalsSectionProps> = ({
             configTerms.filter(t => METAL_IDS.includes(t.id) && !staleCurrencies.has(t.id))
               .map(term => {
               const rate = rates?.parallel[term.id] || 0;
-              const prevRate = rates?.previousParallel?.[term.id] || rate;
+              const prevRate = rates?.previousParallel?.[term.id] || 0;
               const isSilver = term.id.includes('SILVER');
 
               return (

@@ -42,7 +42,7 @@ export async function renderWeeklyHarvestImage(data: WeeklyHarvestData): Promise
   };
   const fmt = (item: WeeklyItem, value: number) => Math.abs(value) >= 100
     ? value.toLocaleString('en-US', { maximumFractionDigits: 2 }) : harvestNumber(value, item.id);
-  const changeText = (pct: number | null) => pct === null ? 'رصد محدود' : `${pct > 0 ? '+' : pct < 0 ? '-' : ''}${Math.abs(pct).toFixed(2)}%`;
+  const changeText = (item: WeeklyItem) => item.observations === 0 ? 'لا رصد هذا الأسبوع' : item.changePct === null ? 'رصد محدود' : `${item.changePct! > 0 ? '+' : item.changePct! < 0 ? '-' : ''}${Math.abs(item.changePct!).toFixed(2)}%`;
   const changeColor = (pct: number | null) => pct === null || pct === 0 ? MUTED : pct > 0 ? UP : DOWN;
 
   // Header, same voice as the approved daily card: gold dot, brand, numeric date.
@@ -58,7 +58,7 @@ export async function renderWeeklyHarvestImage(data: WeeklyHarvestData): Promise
   const mover = data.biggestMover && items.some(item => item.id === data.biggestMover!.id) ? data.biggestMover
     : items.filter(item => item.changePct !== null).reduce<WeeklyItem | null>((best, item) => !best || Math.abs(item.changePct!) > Math.abs(best.changePct!) ? item : best, null);
   const direction = harvestDirection(items);
-  await text(mover ? `أكبر متحرك: ${mover.name} ${changeText(mover.changePct)}` : 'لا تتوفر مقارنة كافية هذا الأسبوع', 428, 242, 400, 16, INK, true);
+  await text(mover ? `أكبر متحرك: ${mover.name} ${changeText(mover)}` : 'لا تتوفر مقارنة كافية هذا الأسبوع', 428, 242, 400, 16, INK, true);
   await text(direction === 'up' ? 'الاتجاه العام يميل للارتفاع' : direction === 'down' ? 'الاتجاه العام يميل للتراجع' : 'الحركة متوازنة أو مستقرة', 72, 246, 340, 13, MUTED, false, 'left');
   let y = 288;
   line(y); y += 18;
@@ -88,7 +88,7 @@ export async function renderWeeklyHarvestImage(data: WeeklyHarvestData): Promise
       await text(item.name, 478, y, 350, 20, INK, true);
       await text(`بداية الأسبوع ${fmt(item, item.open)} · ${item.unit}`, 478, y + 34, 350, 12, MUTED);
       await text(fmt(item, item.close), 72, y - 2, 240, 27, INK, true, 'left');
-      await text(changeText(item.changePct), 72, y + 36, 240, 13, changeColor(item.changePct), false, 'left');
+      await text(changeText(item), 72, y + 36, 240, 13, changeColor(item.changePct), false, 'left');
       y += 64;
       line(y - 6);
     }

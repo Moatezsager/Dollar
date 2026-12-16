@@ -107,6 +107,7 @@ async function main() {
     response = await admin({ enabled: true, rateLimitWindowMs: 120000, rateLimitMaxRequests: 2 });
     assert.equal(response.status, 200); assert.equal((await response.json()).persisted, true);
     assert.equal((await get()).status, 200); assert.equal((await get()).status, 200);
+    assert.equal((await get('', { method: 'OPTIONS', headers })).status, 204, 'CORS preflight does not consume quota');
     response = await get('', { headers: { ...headers, 'X-Forwarded-For': '198.51.100.8, 127.0.0.1' } });
     assert.equal(response.status, 429, 'Spoofing a leftmost proxy address cannot evade the quota');
     assert(Number(response.headers.get('retry-after')) > 0);
@@ -126,6 +127,11 @@ async function main() {
     assert.equal(response.status, 403);
     response = await fetch(base + '/api/premium/rates', { headers: { ...headers, Authorization: 'Bearer fixture-private-key' } });
     assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    f.updatedAt = new Date(Date.now() - 13 * 3600000).toISOString();
+    response = await fetch(base + '/api/premium/rates', { headers: { ...headers, Authorization: 'Bearer fixture-private-key' } });
+    assert.equal(response.status, 503, 'Premium does not sell stale data as fresh');
+    assert.equal((await response.json()).stale, true);
+    f.updatedAt = new Date().toISOString();
     for (let i = 0; i < 110; i++) await get();
     assert.equal(api.apiStats.public.recentRequests.length, 100);
     assert.equal(api.apiStats.public.totalRequests, api.apiStats.public.successfulRequests + api.apiStats.public.failedRequests);

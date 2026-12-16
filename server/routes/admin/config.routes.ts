@@ -42,7 +42,8 @@ export function createAdminConfigRouter(deps: AdminConfigDeps): express.Router {
       };
       
       const persisted = await saveConfigToSupabase(appConfig);
-      res.json({ success: true, persisted, config: getPublicApiConfig() });
+      res.json({ success: true, persisted, config: getPublicApiConfig(),
+        message: persisted ? 'تم حفظ إعدادات الواجهة البرمجية.' : 'طُبقت الإعدادات محليًا، لكن تعذرت مزامنتها مع قاعدة البيانات.' });
     } catch (err) {
       console.error("Error updating API config:", err);
       if (!res.headersSent) {
@@ -59,8 +60,21 @@ export function createAdminConfigRouter(deps: AdminConfigDeps): express.Router {
   router.post('/config', async (req: express.Request, res: express.Response) => {
     try {
       const newConfig = req.body as AppConfig;
-      if (!newConfig.channels || !newConfig.terms) {
-        return res.status(400).json({ success: false, message: "بيانات غير صالحة" });
+      // Validate terms before replacing live config: a malformed rule
+      // (bad regex, min>max, duplicate id) saved here silently breaks
+      // extraction and is broadcast to every visitor.
+      const termsValid = Array.isArray(newConfig?.terms) && newConfig.terms.length > 0 &&
+        new Set(newConfig.terms.map(t => t?.id)).size === newConfig.terms.length &&
+        newConfig.terms.every(t => t && /^[A-Z][A-Z0-9_]{0,39}$/.test(t.id) &&
+          typeof t.name === 'string' && t.name.trim() && typeof t.flag === 'string' &&
+          typeof t.regex === 'string' && t.regex.length <= 2000 &&
+          Number.isFinite(t.min) && Number.isFinite(t.max) && t.min >= 0 && t.min <= t.max &&
+          typeof t.isInverse === 'boolean' &&
+          (() => { try { new RegExp(t.regex, 'i'); return true; } catch { return false; } })());
+      const channelsValid = Array.isArray(newConfig?.channels) &&
+        newConfig.channels.every(c => typeof c === 'string' && c.length <= 100);
+      if (!termsValid || !channelsValid) {
+        return res.status(400).json({ success: false, message: "بيانات غير صالحة: تحقق من قواعد العملات (معرف فريد، نمط صالح، حد أدنى لا يتجاوز الأقصى)" });
       }
       updateAppConfig(newConfig);
       const saved = await saveConfigToSupabase(appConfig);
@@ -114,7 +128,8 @@ export function createAdminConfigRouter(deps: AdminConfigDeps): express.Router {
   });
 
   router.post('/tracking/toggle', async (req: express.Request, res: express.Response) => {
-    appConfig.enableUserTracking = !appConfig.enableUserTracking;
+    // Honour an explicit desired state; blind flipping breaks on retries.
+    appConfig.enableUserTracking = typeof req.body?.enabled === 'boolean' ? req.body.enabled : !appConfig.enableUserTracking;
     await saveConfigToSupabase(appConfig);
     deps.broadcastConfigUpdate();
     res.json({ success: true, enabled: appConfig.enableUserTracking });

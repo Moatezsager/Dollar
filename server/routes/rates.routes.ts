@@ -37,6 +37,13 @@ router.get("/rates", async (req: express.Request, res: express.Response) => {
 });
 
 router.all("/public/rates", (req, res, next) => {
+  // CORS preflight is not an API call: it must not consume quota or
+  // inflate the panel's request counters.
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET');
+    return res.status(204).end();
+  }
   const startTime = Date.now();
   apiStats.public.totalRequests++;
   res.on('finish', () => {
@@ -178,11 +185,20 @@ router.all("/premium/rates", premiumApiLimiter, async (req: express.Request, res
     await initializeRatesFromDB(false);
     if (res.headersSent || res.destroyed) return;
     res.setHeader('Cache-Control', 'private, no-store');
-    logRequest(200);
-    res.json({
-      success: true,
+    const updatedAt = Date.parse(getParallelUpdatedAt() || '');
+    const hasPrices = ['USD', 'EUR'].every(code => Number.isFinite(rates.parallel[code]) && rates.parallel[code] > 0);
+    if (!hasPrices || !Number.isFinite(updatedAt) || updatedAt > Date.now() + 60000) {
+      logRequest(503);
+      return res.status(503).json({ success: false, error: 'RATES_UNAVAILABLE', data: null, lastUpdated: null });
+    }
+    const stale = Date.now() - updatedAt > PUBLIC_API_STALE_MS;
+    logRequest(stale ? 503 : 200);
+    res.status(stale ? 503 : 200).json({
+      success: !stale,
+      stale,
+      ...(stale ? { error: 'STALE_RATES' } : {}),
       data: rates,
-      lastUpdated: rates.lastUpdated
+      lastUpdated: getParallelUpdatedAt()
     });
   } catch (err) {
     console.error("Error in /api/premium/rates:", err);

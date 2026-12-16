@@ -118,6 +118,7 @@
   .converter-tool .converter-market label { color: var(--market-color); }
   .converter-value { display: flex; align-items: center; gap: 12px; }
   .converter-value > span { font-size: 12px; font-weight: 700; color: var(--market-color); }
+  .converter-missing-rate { margin-top: 16px; color: var(--muted-ink); font-size: 13px; }
   #currency-converter-section :is(input, select, button):focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
   .more-section { padding-block: 8px 24px; color: var(--ink); }
   .more-brand { display: flex; align-items: center; gap: 12px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }

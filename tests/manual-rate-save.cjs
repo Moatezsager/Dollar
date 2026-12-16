@@ -153,6 +153,16 @@ async function main() {
   assert.equal(events.filter(event => event[0] === 'saved' || event[0] === 'save-failed').length, 0);
   readFail = false;
 
+  // Re-entering the same price: no lastChanged renewal, no publish, and
+  // unknown codes are rejected instead of entering the price map.
+  const usdChangedAt = rates.lastChanged.parallel.USD;
+  const externalBefore = external.length;
+  assert.equal(await submit('/rates', { updates: { USD: 11.9 }, publishToSocial: true }), 200);
+  assert.equal(rates.lastChanged.parallel.USD, usdChangedAt, 'unchanged price does not renew lastChanged');
+  assert.equal(external.length, externalBefore, 'unchanged price is not published as new');
+  assert.equal(await submit('/rates', { updates: { NOPE_COIN: 5 } }), 400, 'unknown code rejected');
+  assert.equal(rates.parallel.NOPE_COIN, undefined);
+
   console.log('PASS manual persistence, price logs, Socket.IO publication, saved prices on Worker requests, timestamp-based override protection and newer-Worker merge on manual save');
 }
 

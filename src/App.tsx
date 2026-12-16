@@ -146,8 +146,6 @@ export default function App() {
     prevOfficialUsdRate,
     officialUsdFlash,
     officialUsdLastChanged,
-    usd24hStats,
-    usdSparklineData,
     allSearchableItems,
   } = useRatesCalculations({
     rates,
@@ -168,7 +166,7 @@ export default function App() {
   } = usePullToRefresh(() => fetchData(true), triggerHaptic);
 
   // Share Image Hook
-  const { handleShareCardImage } = useShareImage(history, triggerHaptic, addToast);
+  const { handleShareCardImage, shareData } = useShareImage(history, triggerHaptic, addToast);
 
   // Search Modal State
   const [showSearchModal, setShowSearchModal] = useState(false);
@@ -283,13 +281,17 @@ export default function App() {
       } catch (error: any) {
         if (error.name !== 'AbortError') {
           console.error('Error sharing', error);
-          navigator.clipboard.writeText('https://dollar-price-qp14.onrender.com/');
-          addToast('تنبيه', 'تم نسخ الرابط بدلاً من المشاركة', 'info');
+          try {
+            await navigator.clipboard.writeText('https://dollar-price-qp14.onrender.com/');
+            addToast('تنبيه', 'تم نسخ الرابط بدلاً من المشاركة', 'info');
+          } catch { addToast('تنبيه', 'تعذرت المشاركة والنسخ من هذا المتصفح', 'info'); }
         }
       }
     } else {
-      navigator.clipboard.writeText('https://dollar-price-qp14.onrender.com/');
-      addToast('تم النسخ', 'تم نسخ رابط التطبيق لمشاركته', 'info');
+      try {
+        await navigator.clipboard.writeText('https://dollar-price-qp14.onrender.com/');
+        addToast('تم النسخ', 'تم نسخ رابط التطبيق لمشاركته', 'info');
+      } catch { addToast('تنبيه', 'تعذر نسخ الرابط من هذا المتصفح', 'info'); }
     }
   };
 
@@ -512,8 +514,6 @@ export default function App() {
                   prevOfficialUsdRate={prevOfficialUsdRate}
                   officialUsdFlash={officialUsdFlash}
                   officialUsdLastChanged={officialUsdLastChanged}
-                  usd24hStats={usd24hStats}
-                  usdSparklineData={usdSparklineData}
                   expandedSections={expandedSections}
                   toggleSection={toggleSection}
                   setSelectedRate={setSelectedRate}
@@ -679,6 +679,24 @@ export default function App() {
             prevUsdChecksRate={prevUsdChecksRate}
           />
           </Suspense>
+
+                    {/* Hidden share-image card, captured by useShareImage */}
+          {shareData && (
+            <div id="share-card-node" dir="rtl" aria-hidden="true"
+              style={{ position: 'fixed', top: -9999, insetInlineStart: -9999, width: 540, padding: 36, background: '#0c1322', color: '#fff', fontFamily: "'Cairo', Arial, sans-serif" }}>
+              <div style={{ fontSize: 20, fontWeight: 800 }}>مؤشر الدينار</div>
+              <div style={{ fontSize: 17, color: '#94a3b8', marginTop: 18 }}>{shareData.name}</div>
+              <div style={{ fontSize: 56, fontWeight: 900 }} dir="ltr">{shareData.price.toFixed(shareData.isGold ? 0 : 2)} <span style={{ fontSize: 20 }}>د.ل</span></div>
+              {shareData.max !== null && shareData.min !== null && shareData.avg !== null && (
+                <div style={{ display: 'flex', gap: 24, marginTop: 20, fontSize: 16, color: '#cbd5e1' }}>
+                  <span>أعلى 24 ساعة: <b dir="ltr">{shareData.max.toFixed(shareData.isGold ? 0 : 2)}</b></span>
+                  <span>أدنى: <b dir="ltr">{shareData.min.toFixed(shareData.isGold ? 0 : 2)}</b></span>
+                  <span>المتوسط: <b dir="ltr">{shareData.avg.toFixed(shareData.isGold ? 0 : 2)}</b></span>
+                </div>
+              )}
+              <div style={{ fontSize: 14, color: '#64748b', marginTop: 24 }}>أسعار العملات والذهب في ليبيا</div>
+            </div>
+          )}
 
           {/* Scroll To Top Floating Button */}
           <ScrollToTop triggerHaptic={triggerHaptic} />

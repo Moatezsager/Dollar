@@ -122,7 +122,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                     {searchResults.map(({ item, matchedBy }) => {
                       const isOfficial = item.category === 'official';
                       const rate = item.rate || 0;
-                      const prevRate = item.prevRate || rate;
+                      const prevRate = item.prevRate || 0;
 
                       return (
                         <div key={item.id} className="relative flex flex-col gap-1 group">
@@ -161,7 +161,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                             }}
                             onShare={(e) => {
                               e.stopPropagation();
-                              handleShareCardImage(item.code, item.name, rate, isOfficial);
+                              handleShareCardImage(item.code, item.name, rate, item.category === 'metals');
                             }}
                           />
                         </div>

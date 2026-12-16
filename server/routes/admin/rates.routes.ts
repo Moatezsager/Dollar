@@ -252,7 +252,8 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
   router.get('/cbl-status', (req: express.Request, res: express.Response) => {
     try {
       const status = getCblStatusInfo();
-      res.json({ success: true, status });
+      // Legacy Web-local state only; Worker owns the real CBL job.
+      res.json({ success: true, status, scope: 'web-local-legacy', authoritative: false });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -280,7 +281,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
   // Queue & RAM Clear Queue
   router.post('/clear-queue', (req: express.Request, res: express.Response) => {
     clearLiveFeed();
-    res.json({ success: true, message: "تم تفريغ الطابور والرسائل المعلقة بنجاح ✅" });
+    res.json({ success: true, message: "تم تفريغ سجل الرسائل الحية المحلي في Dollar. طابور النشر الفعلي في Worker ولم يُمس." });
   });
 
   // Live Feed
@@ -322,6 +323,9 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       const snapshot = snapshotParallelState();
       const nowIso = new Date().toISOString();
       let anyChanged = false;
+      let unchangedCount = 0;
+      let socialPublished = false;
+      let socialWarning: string | undefined;
       let configChanged = false;
       const changeLogs: PriceChangeLog[] = [];
       const manualUpdates: {id: string, name: string, oldVal: number, newVal: number, flag: string}[] = [];
@@ -339,7 +343,13 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         const displayFlag = term ? term.flag : (meta ? meta.flag : 'ly');
 
         const currentVal = rates.parallel[item.code];
-        rates.previousParallel[item.code] = currentVal !== item.value ? (currentVal || item.value) : (rates.previousParallel[item.code] || currentVal || item.value);
+        if (currentVal === item.value) {
+          // Re-entering the same price is not a change: it must not renew
+          // lastChanged (gold rule), log a change, or publish as new.
+          unchangedCount++;
+          continue;
+        }
+        rates.previousParallel[item.code] = currentVal || item.value;
         rates.parallel[item.code] = item.value;
         rates.lastChanged.parallel[item.code] = nowIso;
         anyChanged = true;
@@ -371,7 +381,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         }
       }
 
-      if (anyChanged || manualUpdates.length > 0) {
+      if (extracted.length > 0) {
         await syncCheckRates("استخراج المشرف", undefined, changeLogs);
         rates.lastUpdated = nowIso;
         const saveResult = await saveToSupabase('parallel', { manual: true });
@@ -402,17 +412,26 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
           .filter(item => !CHECK_TRIO.some(id => id === item.id) || saved[item.id] === saved.USD_CHECKS)
           .map(item => ({ ...item, newVal: saved[item.id] }));
         if (publishUpdates.length > 0) {
-          notifyWorkerManualBroadcast(publishUpdates, 'all', 10000, !shouldPublishToSocial).catch(e => {
+          try {
+            await notifyWorkerManualBroadcast(publishUpdates, 'all', shouldPublishToSocial ? 2500 : 10000, !shouldPublishToSocial);
+            socialPublished = true;
+          } catch (e: any) {
             console.error("[Manual Extract Broadcast Error]:", e);
-          });
+            socialWarning = e?.message || 'تعذر تأكيد النشر عبر Worker';
+          }
         }
       }
       
       if (res.headersSent || res.destroyed) return;
-      res.json({ 
-        success: true, 
-        message: `تم استخراج وحفظ ${extracted.length} أسعار بنجاح ✅`,
-        extracted 
+      res.json({
+        success: true,
+        message: `تم استخراج ${extracted.length} سعر: ${manualUpdates.length} تغيّر وحُفظ${unchangedCount ? `، و${unchangedCount} دون تغيير فلم يُجدَّد وقته` : ''}${socialWarning ? '، لكن تعذر تأكيد النشر عبر Worker' : ''}.`,
+        extracted,
+        changedCount: manualUpdates.length,
+        unchangedCount,
+        socialRequested: shouldPublishToSocial,
+        socialPublished,
+        ...(socialWarning ? { socialWarning } : {})
       });
     } catch (err: any) {
       console.error("Manual extract failed:", err);
@@ -425,7 +444,8 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
   // Essale Fetch
   router.post('/fetch-essale', async (req: express.Request, res: express.Response) => {
     try {
-      const response = await fetch("https://essale.ly/api/tick?fbclid=IwZXh0bgNhZW0CMTEAc3J0YwZhcHBfaWQPMjc1MjU0NjkyNTk4Mjc5AAEewyFcX9XSJyGppLrX8mTzJ93xM3OWsx5NXnMmXZIKhCsJGfiW1pNkKU2kwnk_aem_5dOdrJMZDqyD8p_DDrntEw");
+      const response = await fetch("https://essale.ly/api/tick", { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'Dollar-Price-Web/1.0' } });
+      if (!response.ok) throw new Error(`Essale HTTP ${response.status}`);
       const data = await response.json();
       
       const mapping: Record<string, string> = {
@@ -447,8 +467,9 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       if (Array.isArray(data)) {
         data.forEach((item: any) => {
           const internalCode = mapping[item.n];
-          if (internalCode && item.v) {
-            extractedRates[internalCode] = parseFloat(item.v);
+          const parsed = parseFloat(item.v);
+          if (internalCode && Number.isFinite(parsed) && parsed > 0) {
+            extractedRates[internalCode] = parsed;
             if (item.d) {
               extractedDates[internalCode] = item.d;
             }
@@ -556,6 +577,11 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       if (validEntries.length === 0) {
         return res.status(400).json({ success: false, message: "لم يتم تحديد أي أسعار صالحة أكبر من صفر للحفظ" });
       }
+      const knownCodes = new Set([...appConfig.terms.map(t => t.id), ...Object.keys(ADMIN_CURRENCY_LABELS), ...ALLOWED_GOLD_IDS]);
+      const unknownCodes = validEntries.map(([code]) => code).filter(code => !knownCodes.has(code));
+      if (unknownCodes.length) {
+        return res.status(400).json({ success: false, message: `أصناف غير معروفة لم تُحفظ: ${unknownCodes.join('، ')}. أضف الصنف في إعدادات العملات أولًا.` });
+      }
 
       // Ensure memory snapshot includes current DB rates (e.g. reference USD) before merging partial updates.
       if (!rates.lastUpdated || !(rates.parallel?.USD >= 5.5)) {
@@ -565,6 +591,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       const snapshot = snapshotParallelState();
       const nowIso = new Date().toISOString();
       let anyChanged = false;
+      let unchangedCount = 0;
       let configChanged = false;
       let checkPriceUpdate: number | null = null;
       let checkOldPrice: number | null = null;
@@ -589,8 +616,16 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         const displayName = term ? term.name : (meta ? meta.name : code);
         const displayFlag = term ? term.flag : (meta ? meta.flag : 'ly');
         const currentVal = rates.parallel[code];
-
-        rates.previousParallel[code] = currentVal !== numVal ? (currentVal || numVal) : (rates.previousParallel[code] || currentVal || numVal);
+        if (currentVal === numVal) {
+          // Same price re-entered: no lastChanged renewal, no change log,
+          // no social publish. The save below still merges newer Worker data.
+          unchangedCount++;
+          if (code === 'USD_CHECKS' || code === 'USD_JBANK' || code === 'USD_NCB') {
+            if (checkOldPrice === null) checkOldPrice = currentVal;
+          }
+          continue;
+        }
+        rates.previousParallel[code] = currentVal || numVal;
         rates.parallel[code] = numVal;
         rates.lastChanged.parallel[code] = nowIso;
         anyChanged = true;
@@ -624,7 +659,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
         const synced = await syncCheckRates("تعديل يدوي من المشرف", checkPriceUpdate, changeLogs);
         if (synced) anyChanged = true;
 
-        if (rates.parallel.USD_CHECKS === checkPriceUpdate) changedCurrencies.push({
+        if (rates.parallel.USD_CHECKS === checkPriceUpdate && snapshot.parallel.USD_CHECKS !== checkPriceUpdate) changedCurrencies.push({
           id: 'USD_CHECKS',
           name: 'دولار أمريكي (صكوك)',
           oldVal: checkOldPrice !== null ? checkOldPrice : checkPriceUpdate,
@@ -696,6 +731,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       if (res.headersSent || res.destroyed) return;
 
       const savedCount = validEntries.length;
+      const unchangedNote = unchangedCount ? ` (${unchangedCount} دون تغيير فلم يُجدَّد وقته)` : '';
       const message = shouldPublishToSocial
         ? socialPublished
           ? `تم حفظ ${savedCount} سعر وتحديث شاشات الزوار وإرسال طلب النشر لمنصات التواصل بنجاح.`
@@ -704,11 +740,12 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
           ? `تم حفظ ${savedCount} سعر وإرسال التحديثات إلى طابور Worker.`
           : queueAfterSave === true && socialWarning
             ? `تم حفظ ${savedCount} سعر، وتعذر تأكيد إضافتها إلى الطابور.`
-            : `تم حفظ ${savedCount} سعر في قاعدة البيانات وتحديث شاشات الزوار مباشرة.`;
+            : `تم حفظ ${savedCount} سعر في قاعدة البيانات وتحديث شاشات الزوار مباشرة.${unchangedNote}`;
 
       res.json({
         success: true,
         savedCount,
+        unchangedCount,
         socialRequested: shouldPublishToSocial,
         socialPublished,
         ...(socialWarning ? { socialWarning } : {}),

@@ -58,8 +58,10 @@ export function useRatesData(options?: UseRatesDataOptions) {
     if (!next || !next.parallel || !next.official ||
         typeof next.parallel !== 'object' || Array.isArray(next.parallel) ||
         typeof next.official !== 'object' || Array.isArray(next.official) ||
-        !Object.values({ ...next.parallel, ...next.official }).every(value => typeof value === 'number' && Number.isFinite(value)) ||
-        !Number.isFinite(Date.parse(next.lastUpdated))) return false;
+        !Object.values({ ...next.parallel, ...next.official }).every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0) ||
+        !Number.isFinite(Date.parse(next.lastUpdated)) ||
+        // A future-dated snapshot would block every real update until it passes.
+        Date.parse(next.lastUpdated) > Date.now() + 5 * 60 * 1000) return false;
     const currentTime = Date.parse(ratesRef.current?.lastUpdated || '');
     if (Date.parse(next.lastUpdated) < currentTime) return false;
     ratesRef.current = next;

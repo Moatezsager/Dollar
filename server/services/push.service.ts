@@ -76,7 +76,8 @@ export function validPushSubscription(value: any): boolean {
 
 let cachedSubscriptions: SubscriptionRow[] | null = null;
 let cacheUntil = 0;
-export function invalidatePushSubscribers() { cachedSubscriptions = null; cacheUntil = 0; }
+let subscriptionsDegraded = false;
+export function invalidatePushSubscribers() { cachedSubscriptions = null; cacheUntil = 0; subscriptionsDegraded = false; }
 async function subscriptions(): Promise<SubscriptionRow[]> {
   if (cachedSubscriptions && Date.now() < cacheUntil) return cachedSubscriptions;
   let rows: SubscriptionRow[] | null = null;
@@ -91,9 +92,18 @@ async function subscriptions(): Promise<SubscriptionRow[]> {
         rows.push(...data);
         if (data.length < 1000) break;
       }
-    } catch { rows = null; console.warn('[Push] Using local subscription storage after remote read failed.'); }
+    } catch {
+      // Local SQLite is ephemeral on Render: presenting its (often empty)
+      // contents as the subscriber list fabricated "0 subscribers" and
+      // would send campaigns to a silent subset. Mark degraded instead;
+      // overview reports it and sending refuses until the read recovers.
+      rows = null;
+      subscriptionsDegraded = true;
+      console.warn('[Push] Remote subscription read failed; subscriber list is degraded.');
+    }
   }
   if (rows === null) rows = db.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions').all() as SubscriptionRow[];
+  else subscriptionsDegraded = false;
   cachedSubscriptions = [...new Map(rows.filter(row => validPushSubscription({endpoint: row.endpoint, keys: row})).map(row => [row.endpoint, row])).values()];
   cacheUntil = Date.now() + 60000;
   return cachedSubscriptions;
@@ -113,6 +123,7 @@ function payload(title: string, body: string, url: string, kind: 'rates' | 'anno
 }
 export async function sendPushNotificationToAll(title: string, body: string, url = '/', kind: 'rates' | 'announcement' = 'announcement', id = crypto.randomUUID()): Promise<PushResult> {
   const targets = await subscriptions();
+  if (subscriptionsDegraded) throw Object.assign(new Error('تعذرت قراءة قائمة المشتركين من قاعدة البيانات؛ لم يُرسل الإشعار حتى لا يصل إلى جزء منهم فقط.'), { status: 503 });
   const result = {total: targets.length, sent: 0, failed: 0, removed: 0};
   const message = payload(title, body, url, kind, id);
   for (let offset = 0; offset < targets.length; offset += 10) {
@@ -152,7 +163,8 @@ async function deliver(record: PushRecord) {
   return record;
 }
 export async function pushOverview() {
-  return {subscribers: (await subscriptions()).length, history: state.history, sending,
+  const subscribers = (await subscriptions()).length;
+  return {subscribers, degraded: subscriptionsDegraded, history: state.history, sending,
     policy: {batchSeconds: RATE_PUSH_BATCH_DELAY / 1000, intervalMinutes: RATE_PUSH_INTERVAL / 60000, maxRateDaily: RATE_PUSH_MAX_DAILY, quietStart: 22, quietEnd: 8, priceThreshold: DEFAULT_PRICE_THRESHOLD}};
 }
 export async function startPushCampaign(title: string, body: string, url: string) {
@@ -163,7 +175,8 @@ export async function startPushCampaign(title: string, body: string, url: string
   if (recent.some(record => now - record.createdAt < 10 * 60000) || recent.filter(record => tripoliTime(record.createdAt).day === tripoliTime(now).day).length >= 3) throw Object.assign(new Error('حفاظًا على راحة المشتركين، انتظر قبل إرسال رسالة أخرى. الحد اليومي 3 رسائل.'), {status: 429});
   sending = true;
   try {
-    if (!(await subscriptions()).length) throw Object.assign(new Error('لا توجد أجهزة مشتركة حاليًا.'), {status: 400});
+    if (!(await subscriptions()).length && !subscriptionsDegraded) throw Object.assign(new Error('لا توجد أجهزة مشتركة حاليًا.'), {status: 400});
+    if (subscriptionsDegraded) throw Object.assign(new Error('تعذرت قراءة قائمة المشتركين من قاعدة البيانات؛ أعد المحاولة بعد قليل.'), {status: 503});
     const record = newRecord(title, body, url, 'announcement', fingerprint);
     // ponytail: single Web process; interrupted campaigns are reported, not automatically replayed.
     deliver(record).catch(() => { sending = false; console.error('[Push] Campaign completion could not be saved.'); });

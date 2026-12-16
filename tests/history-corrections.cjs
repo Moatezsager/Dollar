@@ -11,12 +11,12 @@ async function main() {
   let writes = [], events = [], publishes = 0, broadcasts = 0, invalidations = 0, failure = false, historyFailure = false;
   const supabase = { from() {
     let id, patch, remove = false, last = false;
-    const query = { select() { return query; }, eq(_column, value) { id = value; return query; }, single() { return query; },
+    const query = { select() { return query; }, eq(_column, value) { id = value; return query; }, single() { return query; }, maybeSingle() { return query; }, abortSignal() { return query; }, range(a, b) { this.__range = [a, b]; return query; }, neq() { return query; },
       order() { last = true; return query; }, limit() { return query; }, update(value) { patch = value; return query; }, delete() { remove = true; return query; },
       then(resolve, reject) {
         let data = id ? rows.find(row => row.id === id) : last ? rows.at(-1) : rows;
-        if (!failure && patch) { writes.push(patch); Object.assign(data, patch); }
-        if (!failure && remove) rows = rows.filter(row => row.id !== id);
+        if (!failure && patch) { writes.push(patch); Object.assign(data, patch); data = data ? [data] : []; }
+        if (!failure && remove) { const gone = rows.filter(row => row.id === id); rows = rows.filter(row => row.id !== id); data = gone; }
         return Promise.resolve({ data, error: failure ? new Error('fixture write failed') : null }).then(resolve, reject);
       }
     }; return query;
@@ -54,6 +54,8 @@ async function main() {
     await send('PUT', 'old', { currency: 'EUR', value: 11.05 }); assert.equal(writes[1].usd, undefined);
     assert.equal((await send('PUT', 'old', { currency: 'USD', value: '10wrong' })).status, 400);
     assert.equal((await send('PUT', 'old', { currency: '__proto__', value: 10 })).status, 400);
+    assert.equal((await send('PUT', 'old', { currency: 'GBP', value: 12 })).status, 400, 'correction cannot invent an absent item');
+    assert.equal((await send('PUT', 'old', { currency: 'USD', value: 99999999 })).status, 400, 'absurd correction value rejected');
     assert.equal((await send('DELETE', 'old', null, 'invalid')).status, 400);
     const before = events.length; failure = true;
     assert.equal((await send('PUT', 'old', { currency: 'USD', value: 10 })).status, 500);

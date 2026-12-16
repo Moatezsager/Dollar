@@ -9,6 +9,7 @@ import {
 } from '../../services/social.service';
 import { sendCriticalErrorAlert } from '../../services/alert.service';
 import { visitorIp } from '../../services/visitor-details.service';
+import { getWorkerServerUrl } from '../../services/worker-url';
 
 const router = express.Router();
 // Account authentication is owned by Worker; bot endpoints below remain available in Web.
@@ -34,13 +35,15 @@ router.post('/telegram/official-broadcast', async (req: express.Request, res: ex
     const originalChannel = appConfig.telegramPostChannel;
     appConfig.telegramPostChannel = targetChannel;
 
+    let sent = false;
     try {
-      await broadcastOfficialRates(true);
+      sent = await broadcastOfficialRates(true);
     } finally {
       appConfig.telegramPostChannel = originalChannel;
     }
     
     if (res.headersSent || res.destroyed) return;
+    if (!sent) return res.status(502).json({ success: false, error: "تعذر إرسال نشرة المصرف المركزي. راجع حالة بوت تيليجرام والقناة." });
     res.json({ success: true, message: "تم إرسال أسعار المصرف المركزي بنجاح" });
   } catch (err: any) {
     if (res.headersSent || res.destroyed) return;
@@ -92,7 +95,7 @@ router.post('/telegram/test-broadcast', async (req: express.Request, res: expres
     }
     
     if (res.headersSent || res.destroyed) return;
-    res.json({ success: true, message: "تم إرسال رسالة تجريبية" });
+    res.json({ success: true, message: "نُفّذ طلب الإرسال التجريبي؛ تحقق من وصوله في القناة." });
   } catch (err: any) {
     if (res.headersSent || res.destroyed) return;
     res.status(500).json({ success: false, error: err.message || "Failed to broadcast" });
@@ -128,7 +131,7 @@ router.post('/facebook/test-broadcast', async (req: express.Request, res: expres
     await broadcastRateChanges(sampleUpdates, true, 'facebook');
     if (res.headersSent || res.destroyed) return;
     
-    res.json({ success: true, message: "تم إرسال رسالة تجريبية إلى فيسبوك بنجاح" });
+    res.json({ success: true, message: "نُفّذ طلب الإرسال التجريبي إلى فيسبوك؛ تحقق من وصوله في الصفحة." });
   } catch (err: any) {
     if (res.headersSent || res.destroyed) return;
     res.status(500).json({ success: false, error: err.message || "Failed to broadcast to Facebook" });
@@ -248,7 +251,7 @@ router.get('/telegram/bot-status', async (req: express.Request, res: express.Res
     if (res.headersSent || res.destroyed) return;
     res.json({
       connected: true,
-      bot: meData.result,
+      bot: { id: meData.result?.id, username: meData.result?.username, first_name: meData.result?.first_name },
       configuredAdminChatId: appConfig.telegramAdminChatId || process.env.TELEGRAM_ADMIN_CHAT_ID || process.env.TELEGRAM_CHAT_ID || null,
       detectedChatId,
       detectedChatUser
@@ -304,7 +307,25 @@ router.post('/telegram/bot-config', async (req: express.Request, res: express.Re
     if (body.telegramBotToken !== undefined) appConfig.telegramBotToken = body.telegramBotToken.trim();
     if (body.telegramAdminChatId !== undefined) appConfig.telegramAdminChatId = body.telegramAdminChatId.trim();
     const persisted = await saveConfigToSupabase(appConfig);
-    res.json({ success: true, persisted, message: persisted ? 'تم حفظ إعدادات البوت.' : 'طُبقت إعدادات البوت محلياً، لكن تعذرت مزامنتها مع قاعدة البيانات.' });
+    // Backup/health alerts run in Worker with its own in-memory config;
+    // ask it to re-read the shared row so the new token applies now.
+    let workerReloaded = false;
+    const workerUrl = getWorkerServerUrl();
+    const secret = (process.env.WORKER_INTERNAL_SECRET || '').trim();
+    if (persisted && workerUrl && secret) {
+      try {
+        const reload = await fetch(`${workerUrl}/internal/reload-config`, {
+          method: 'POST',
+          headers: { 'x-worker-secret': secret, 'User-Agent': 'Dollar-Price-Web/1.0' },
+          redirect: 'error', signal: AbortSignal.timeout(10000)
+        });
+        workerReloaded = reload.ok;
+      } catch { workerReloaded = false; }
+    }
+    res.json({ success: true, persisted, workerReloaded,
+      message: !persisted ? 'طُبقت إعدادات البوت محلياً، لكن تعذرت مزامنتها مع قاعدة البيانات.'
+        : workerReloaded ? 'تم حفظ إعدادات البوت وتطبيقها في موقع الزوار وWorker.'
+        : 'تم حفظ إعدادات البوت في موقع الزوار؛ سيطبقها Worker عند إعادة تشغيله أو تحديث إعداداته.' });
   } catch (err: any) {
     console.error('Bot config save error:', err);
     if (!res.headersSent) res.status(500).json({ success: false, error: 'تعذر حفظ إعدادات البوت.' });

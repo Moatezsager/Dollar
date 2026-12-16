@@ -27,13 +27,16 @@ async function main() {
   // Peer watch: one failure silent, second alerts, repeat suppressed, recovery once.
   const alerts = [];
   let up = false;
+  const seenUrls = [];
   let now = 1_000_000;
   const monitor = createPeerMonitor({
     peerName: 'خدمة Worker',
     url: () => 'https://worker.example',
-    fetchImpl: async () => {
+    fetchImpl: async (url) => {
+      seenUrls.push(String(url));
       if (!up) throw new Error('connect ECONNREFUSED');
-      return { ok: true, status: 200, body: { cancel: async () => {} } };
+      if (up === 'html') return { ok: true, status: 200, json: async () => { throw new Error('not json'); } };
+      return { ok: true, status: 200, json: async () => ({ status: 'online' }) };
     },
     alert: async (kind, detail) => { alerts.push({ kind, detail }); return true; },
     now: () => now,
@@ -55,6 +58,10 @@ async function main() {
   await monitor.check();
   assert.equal(alerts.length, 3, 'recovery sent once');
   assert.equal(monitor.status().ok, true);
+  assert.ok(seenUrls.every(u => u.endsWith('/api/health')), 'peer check hits the JSON health route, not the SPA shell');
+  up = 'html';
+  await monitor.check();
+  assert.equal(monitor.status().ok, false, 'a 200 HTML shell is not health');
 
   console.log('PASS worker-url unification + peer monitor (96 checks/day)');
 }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowDownRight, ArrowUpRight, Clock } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Clock, Share2 } from 'lucide-react';
 import { FlagIcon } from './FlagIcon';
 import { usePriceFlash } from '../hooks/usePriceFlash';
 import { formatDistanceToNow } from 'date-fns';
@@ -59,11 +59,12 @@ export const RateCell = ({
   trend, 
   lastChangedDate, 
   fallbackType = "coins", 
-  decimals = 2, 
-  onClick 
+  decimals = 2,
+  onClick,
+  onShare
 }: RateCellProps) => {
   const flash = usePriceFlash(decimals === 4 ? Number(rate.toFixed(4)) : rate);
-  const rawDiff = decimals === 4 ? (Math.round(rate * 10000) - Math.round(prevRate * 10000)) / 10000 : rate - prevRate;
+  const rawDiff = prevRate > 0 ? (decimals === 4 ? (Math.round(rate * 10000) - Math.round(prevRate * 10000)) / 10000 : rate - prevRate) : 0;
   const threshold = decimals === 4 ? 0.00005 : 0.005;
   const isUp = rawDiff >= threshold;
   const isDown = rawDiff <= -threshold;
@@ -88,8 +89,10 @@ export const RateCell = ({
   const isGoldOrSilver = term.id.includes('GOLD') || term.id.includes('SILVER') || term.id.includes('METAL');
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } }}
       aria-label={`${term.name}، ${rate > 0 ? rate.toFixed(decimals) + ' دينار ليبي' : 'السعر غير متاح'}، عرض التفاصيل`}
       onClick={onClick}
       className={`rate-card bg-[#0c1322] hover:bg-[#101a2e] border border-slate-800/90 hover:border-slate-700/90 rounded-2xl p-4 sm:p-5 min-h-[160px] sm:min-h-[190px] flex flex-col justify-between cursor-pointer transition-all duration-200 shadow-sm hover:shadow-lg active:scale-[0.98] select-none relative group overflow-hidden ${
@@ -147,13 +150,20 @@ export const RateCell = ({
           <span className="text-slate-400 font-sans">السابق:</span>
           <span dir="ltr" className="text-slate-200 font-bold">{prevRate > 0 ? prevRate.toFixed(decimals) : '—'}</span>
         </div>
-        {lastChangedDate && (
+        {lastChangedDate && Number.isFinite(Date.parse(lastChangedDate)) && (
           <div className="flex items-center gap-1.5 text-slate-400 font-sans truncate text-[11px] sm:text-xs">
             <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <span className="truncate">{decimals === 4 ? formatLibyaDate(lastChangedDate) : cleanArabicDistance(formatDistanceToNow(new Date(lastChangedDate), { addSuffix: true, locale: ar }))}</span>
           </div>
         )}
       </div>
-    </button>
+      {onShare && rate > 0 && (
+        <button type="button" aria-label={`مشاركة صورة سعر ${term.name}`} title="مشاركة صورة السعر"
+          onClick={onShare}
+          className="absolute top-2 left-2 w-9 h-9 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 flex items-center justify-center">
+          <Share2 className="w-4 h-4" aria-hidden="true" />
+        </button>
+      )}
+    </div>
   );
 };

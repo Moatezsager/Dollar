@@ -49,7 +49,7 @@ router.get("/status", (req: express.Request, res: express.Response) => {
     uptime: Math.round((Date.now() - serverStartTime.getTime()) / 1000),
     telegramConnected: false, // Telegram is managed by the Worker Server
     timestamp: new Date().toISOString(),
-    lastUpdated: rates?.lastUpdated || new Date().toISOString()
+    lastUpdated: rates?.lastUpdated || null
   });
 });
 
@@ -60,7 +60,8 @@ router.get("/telegram/status", (req: express.Request, res: express.Response) => 
   // Web Server only exposes Bot Token connectivity status.
   const hasBotToken = !!((tgMgr && tgMgr.botToken) || appConfig.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN);
   res.json({
-    isConnected: hasBotToken,
+    isConnected: false,
+    botConfigured: hasBotToken,
     isAuthRevoked: tgMgr ? tgMgr.isAuthRevoked : false,
     lastError: tgMgr ? tgMgr.lastError : "",
     hasBotToken,
@@ -71,7 +72,15 @@ router.get("/telegram/status", (req: express.Request, res: express.Response) => 
 
 
 router.post("/logs/error", async (req: express.Request, res: express.Response) => {
-  const { message, stack, context, url, userAgent } = req.body;
+  // Public endpoint: bound every field before it reaches Supabase/alerts,
+  // and never crash on non-string payloads.
+  const bounded = (value: unknown, max: number) => typeof value === 'string' ? value.slice(0, max) : '';
+  const message = bounded(req.body?.message, 500);
+  const stack = bounded(req.body?.stack, 4000);
+  const context = bounded(req.body?.context, 200);
+  const url = bounded(req.body?.url, 500);
+  const userAgent = bounded(req.body?.userAgent, 500);
+  if (!message) return res.status(400).json({ success: false, error: 'message is required' });
   
   let arabicMessage = message;
   if (message?.includes("Failed to fetch")) arabicMessage = "فشل في جلب البيانات من السيرفر (مشكلة اتصال)";

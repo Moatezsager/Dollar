@@ -13,9 +13,9 @@ interface CurrencyConverterSectionProps {
   setConvActiveField: (field: 'top' | 'parallel' | 'official') => void;
   convInputValue: string;
   setConvInputValue: (val: string) => void;
-  topAmount: number;
-  parallelAmount: number;
-  officialAmount: number;
+  topAmount: number | null;
+  parallelAmount: number | null;
+  officialAmount: number | null;
   triggerHaptic: (pattern?: number | number[]) => void;
 }
 
@@ -63,7 +63,7 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
                       setConvCurrency(e.target.value);
                       if (convActiveField !== 'top') {
                         setConvActiveField('top');
-                        setConvInputValue(topAmount.toString());
+                        setConvInputValue(topAmount !== null ? topAmount.toString() : '');
                       }
                     }}
                     className="converter-select"
@@ -87,7 +87,7 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
                   inputMode="decimal"
                   dir="ltr"
                   aria-label="المبلغ بالعملة الأجنبية"
-                  value={convActiveField === 'top' ? convInputValue : (topAmount ? (topAmount % 1 === 0 ? topAmount : topAmount.toFixed(2)) : '')}
+                  value={convActiveField === 'top' ? convInputValue : (topAmount !== null && topAmount !== 0 ? (topAmount % 1 === 0 ? topAmount : topAmount.toFixed(2)) : '')}
                   onChange={(e) => {
                     const val = e.target.value;
                     setConvActiveField('top');
@@ -140,7 +140,7 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
                       step="any"
                       aria-label="المبلغ بالدينار في السوق الموازي"
                       type="number"
-                      value={convActiveField === 'parallel' ? convInputValue : (parallelAmount ? (parallelAmount % 1 === 0 ? parallelAmount : parallelAmount.toFixed(2)) : '')}
+                      value={convActiveField === 'parallel' ? convInputValue : (parallelAmount !== null && parallelAmount !== 0 ? (parallelAmount % 1 === 0 ? parallelAmount : parallelAmount.toFixed(2)) : '')}
                       onChange={(e) => {
                         setConvActiveField('parallel');
                         setConvInputValue(e.target.value);
@@ -161,7 +161,7 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
                       step="any"
                       aria-label="المبلغ بالدينار بالسعر الرسمي"
                       type="number"
-                      value={convActiveField === 'official' ? convInputValue : (officialAmount ? (officialAmount % 1 === 0 ? officialAmount : officialAmount.toFixed(2)) : '')}
+                      value={convActiveField === 'official' ? convInputValue : (officialAmount !== null && officialAmount !== 0 ? (officialAmount % 1 === 0 ? officialAmount : officialAmount.toFixed(2)) : '')}
                       onChange={(e) => {
                         setConvActiveField('official');
                         setConvInputValue(e.target.value);
@@ -172,6 +172,15 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
                   </div>
                 </div>
               </div>
+              {(parallelAmount === null || officialAmount === null) && (
+                <p role="status" className="converter-missing-rate">
+                  {officialAmount === null && parallelAmount !== null
+                    ? 'لا يوجد سعر رسمي لهذا الصنف، فتظهر قيمة السوق الموازي فقط.'
+                    : parallelAmount === null && officialAmount !== null
+                      ? 'لا يوجد سعر موازٍ متاح لهذا الصنف حاليًا.'
+                      : 'لا يوجد سعر متاح لهذا الصنف حاليًا.'}
+                </p>
+              )}
             </div>
           </div>
         </div>

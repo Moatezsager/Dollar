@@ -5,6 +5,7 @@ import { usePriceFlash } from "./usePriceFlash";
 import { Minus, Activity, TrendingUp } from "lucide-react";
 import { getRateHistory, libyaDayKey } from '../utils/rateHistory';
 import { detectCurrency } from "../utils/detectCurrency";
+import { convertAmounts } from "../utils/converter";
 
 interface UseRatesCalculationsProps {
   rates: Rates | null;
@@ -112,10 +113,17 @@ export function useRatesCalculations({
   const trends24h = useMemo(() => {
     if (!history.length || !rates) return {};
     
-    const oneDayAgo = new Date();
-    oneDayAgo.setDate(oneDayAgo.getDate() - 1);
-    
-    const record24h = history.find(h => new Date(h.time) >= oneDayAgo) || history[0];
+    const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    // Reference must actually be ~24h old: the last point at/before then,
+    // or the first point within an hour after. A history that only spans
+    // a few hours has no 24h trend, not a short-span change labelled 24h.
+    let record24h = null;
+    for (const point of history) {
+      const time = Date.parse(point.time);
+      if (!Number.isFinite(time)) continue;
+      if (time <= oneDayAgo) record24h = point;
+      else { if (!record24h && time - oneDayAgo <= 60 * 60 * 1000) record24h = point; break; }
+    }
     if (!record24h) return {};
 
     const trends: Record<string, { parallel?: number, official?: number }> = {};
@@ -231,137 +239,38 @@ export function useRatesCalculations({
   const [convInputValue, setConvInputValue] = useState<string>('100');
   const [convCurrency, setConvCurrency] = useState<string>('USD');
 
-  const extractNumber = (text: string) => {
-    const match = text.match(/[\d.]+/);
-    return match ? parseFloat(match[0]) : 0;
-  };
-
   const { topAmount, parallelAmount, officialAmount } = useMemo(() => {
-    if (!rates) return { topAmount: 0, parallelAmount: 0, officialAmount: 0 };
-    
-    const parallelRate = rates.parallel[convCurrency] || 1;
-    const officialRate = rates.official[convCurrency] || 1;
-    
-    let top = 0;
-    let parallel = 0;
-    let official = 0;
-    
-    const parsedInput = extractNumber(convInputValue);
-    const detected = detectCurrency(convInputValue);
-
-    if (convActiveField === 'top') {
-      if (detected === 'LYD') {
-        parallel = parsedInput;
-        top = parallelRate ? parallel / parallelRate : 0;
-        official = top * officialRate;
-      } else {
-        top = parsedInput;
-        parallel = top * parallelRate;
-        official = top * officialRate;
-      }
-    } else if (convActiveField === 'parallel') {
-      parallel = parsedInput;
-      top = parallelRate ? parallel / parallelRate : 0;
-      official = top * officialRate;
-    } else if (convActiveField === 'official') {
-      official = parsedInput;
-      top = officialRate ? official / officialRate : 0;
-      parallel = top * parallelRate;
-    }
-    
-    return { topAmount: top, parallelAmount: parallel, officialAmount: official };
+    if (!rates) return { topAmount: null, parallelAmount: null, officialAmount: null };
+    return convertAmounts(
+      convActiveField, convInputValue,
+      rates.parallel[convCurrency] || 0,
+      rates.official[convCurrency] || 0,
+      detectCurrency(convInputValue) === 'LYD',
+    );
   }, [convActiveField, convInputValue, convCurrency, rates]);
 
   // Flagship USD calculations
   const usdRate = rates?.parallel["USD"] || 0;
   const usdFlash = usePriceFlash(usdRate);
-  const prevUsdRate = rates?.previousParallel?.["USD"] || usdRate;
-  const usdIsUp = usdRate > prevUsdRate;
-  const usdIsDown = usdRate < prevUsdRate;
-  const usdChange = Math.abs(usdRate - prevUsdRate);
+  const prevUsdRate = rates?.previousParallel?.["USD"] || 0;
+  const usdIsUp = prevUsdRate > 0 && usdRate > prevUsdRate;
+  const usdIsDown = prevUsdRate > 0 && usdRate < prevUsdRate;
+  const usdChange = prevUsdRate > 0 ? Math.abs(usdRate - prevUsdRate) : 0;
 
   const usdChecksRate = rates?.parallel["USD_JBANK"] || rates?.parallel["USD_NCB"] || rates?.parallel["USD_CHECKS"] || 0;
-  const prevUsdChecksRate = rates?.previousParallel?.["USD_JBANK"] || rates?.previousParallel?.["USD_NCB"] || rates?.previousParallel?.["USD_CHECKS"] || usdChecksRate;
-  const usdChecksIsUp = usdChecksRate > prevUsdChecksRate;
-  const usdChecksIsDown = usdChecksRate < prevUsdChecksRate;
+  const prevUsdChecksRate = rates?.previousParallel?.["USD_JBANK"] || rates?.previousParallel?.["USD_NCB"] || rates?.previousParallel?.["USD_CHECKS"] || 0;
+  const usdChecksIsUp = prevUsdChecksRate > 0 && usdChecksRate > prevUsdChecksRate;
+  const usdChecksIsDown = prevUsdChecksRate > 0 && usdChecksRate < prevUsdChecksRate;
   const usdChecksFlash = usePriceFlash(usdChecksRate);
-  const usdChecksChange = Math.abs(usdChecksRate - prevUsdChecksRate);
-  const usdChecksSpread = usdChecksRate - usdRate;
+  const usdChecksChange = prevUsdChecksRate > 0 ? Math.abs(usdChecksRate - prevUsdChecksRate) : 0;
+  const usdChecksSpread = usdChecksRate > 0 && usdRate > 0 ? usdChecksRate - usdRate : 0;
   const usdChecksLastChanged = rates?.lastChanged?.parallel?.["USD_JBANK"] || rates?.lastChanged?.parallel?.["USD_NCB"] || rates?.lastChanged?.parallel?.["USD_CHECKS"] || rates?.lastUpdated;
   const usdLastChanged = rates?.lastChanged?.parallel?.["USD"] || rates?.lastUpdated;
 
   const officialUsdRate = rates?.official?.["USD"] || 0;
-  const prevOfficialUsdRate = rates?.previousOfficial?.["USD"] || officialUsdRate;
+  const prevOfficialUsdRate = rates?.previousOfficial?.["USD"] || 0;
   const officialUsdFlash = usePriceFlash(Number(officialUsdRate.toFixed(4)));
   const officialUsdLastChanged = rates?.lastChanged?.official?.["USD"] || rates?.lastUpdated;
-
-  const usd24hStats = useMemo(() => {
-    const defaultVal = {
-      high: usdRate || 9.55,
-      low: prevUsdRate > 0 ? Math.min(usdRate, prevUsdRate) : (usdRate > 0 ? usdRate - 0.05 : 9.50),
-      avg: usdRate || 9.55,
-      changePercent: prevUsdRate > 0 && usdRate > 0 ? ((usdRate - prevUsdRate) / prevUsdRate) * 100 : 0.84
-    };
-    if (!history || !history.length) return defaultVal;
-
-    const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
-    const points24h = history
-      .filter(h => new Date(h.time).getTime() >= cutoff24h)
-      .map(h => h.usdParallel || (h.ratesParallel?.USD) || 0)
-      .filter(v => typeof v === 'number' && v > 0);
-
-    if (usdRate > 0) points24h.push(usdRate);
-    if (prevUsdRate > 0) points24h.push(prevUsdRate);
-
-    if (points24h.length === 0) return defaultVal;
-
-    const high = Math.max(...points24h);
-    const low = Math.min(...points24h);
-    const avg = points24h.reduce((a, b) => a + b, 0) / points24h.length;
-    const change = prevUsdRate > 0 ? ((usdRate - prevUsdRate) / prevUsdRate) * 100 : 0;
-
-    return {
-      high,
-      low,
-      avg,
-      changePercent: change
-    };
-  }, [history, usdRate, prevUsdRate]);
-
-  const usdSparklineData = useMemo(() => {
-    if (!history || !history.length) {
-      const base = usdRate || 9.55;
-      return [
-        { time: '1', value: base - 0.08 },
-        { time: '2', value: base - 0.06 },
-        { time: '3', value: base - 0.04 },
-        { time: '4', value: base - 0.01 },
-        { time: '5', value: base - 0.03 },
-        { time: '6', value: base + 0.02 },
-        { time: '7', value: base },
-        { time: '8', value: base + 0.03 },
-        { time: '9', value: base + 0.05 },
-      ];
-    }
-    const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
-    const pts = history
-      .filter(h => new Date(h.time).getTime() >= cutoff24h)
-      .map(h => ({
-        time: h.time,
-        value: h.usdParallel || (h.ratesParallel?.USD) || usdRate
-      }))
-      .filter(p => p.value > 0);
-
-    if (pts.length < 3) {
-      const base = usdRate || 9.55;
-      return [
-        { time: '1', value: prevUsdRate || base - 0.04 },
-        { time: '2', value: base - 0.02 },
-        { time: '3', value: base }
-      ];
-    }
-    return pts;
-  }, [history, usdRate, prevUsdRate]);
 
   // Smart Search All Items
   const allSearchableItems: SearchableItem[] = useMemo(() => {
@@ -424,7 +333,7 @@ export function useRatesCalculations({
       }
 
       const rate = rates.parallel?.[term.id] || 0;
-      const prevRate = rates.previousParallel?.[term.id] || rate;
+      const prevRate = rates.previousParallel?.[term.id] || 0;
 
       list.push({
         id: term.id,
@@ -445,7 +354,7 @@ export function useRatesCalculations({
     // 4. Official Central Bank Currencies
     dynamicCurrencies.forEach(curr => {
       const rate = rates.official?.[curr.code] || 0;
-      const prevRate = rates.previousOfficial?.[curr.code] || rate;
+      const prevRate = rates.previousOfficial?.[curr.code] || 0;
 
       list.push({
         id: 'OFFICIAL_' + curr.code,
@@ -506,8 +415,6 @@ export function useRatesCalculations({
     prevOfficialUsdRate,
     officialUsdFlash,
     officialUsdLastChanged,
-    usd24hStats,
-    usdSparklineData,
     allSearchableItems,
   };
 }

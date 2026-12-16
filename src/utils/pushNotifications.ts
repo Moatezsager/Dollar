@@ -62,8 +62,20 @@ export function syncPushSubscription() {
   syncPromise = (async () => {
     if (pushSupport() !== 'supported' || Notification.permission !== 'granted' || safeStorage.getItem('pushEnabled') === 'false') return false;
     const reg = await registration();
-    const subscription = await reg.pushManager.getSubscription();
+    let subscription = await reg.pushManager.getSubscription();
     if (!subscription) return false;
+    // If the server VAPID key changed (e.g. regenerated after a restart),
+    // the old subscription can never receive again; re-subscribe under
+    // the current key instead of re-saving a dead endpoint as "enabled".
+    const response = await fetch('/api/push/public-key', {signal: AbortSignal.timeout(10000)});
+    if (response.ok) {
+      const {publicKey} = await response.json();
+      const oldKey = subscription.options.applicationServerKey;
+      if (publicKey && oldKey && Array.from(new Uint8Array(oldKey)).join(',') !== Array.from(applicationKey(publicKey)).join(',')) {
+        await subscription.unsubscribe();
+        subscription = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: applicationKey(publicKey) as BufferSource});
+      }
+    }
     await saveSubscription(subscription);
     return true;
   })().finally(() => { syncPromise = null; });

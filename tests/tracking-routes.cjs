@@ -118,6 +118,12 @@ async function main() {
     assert(!state.inserts.some(i => i.table === 'visitor_logs'), 'no unbounded visitor_logs fallback');
     assert(state.inserts.some(i => i.table === 'visitor_messages'));
     assert.equal(state.forwarded.at(-1).ip, '8.8.8.8', 'message carries the visitor address, not an edge/forged one');
+    // The contact form always sends name, empty when left blank (optional).
+    res = await post('/api/messages', { name: '', email: 'a@b.ly', phone: '0910000000', message: 'مرحبا' });
+    assert.equal(res.status, 200, 'blank optional name is accepted');
+    assert.equal(state.forwarded.at(-1).name, 'زائر');
+    res = await post('/api/messages', { name: '', email: 'not-an-email', phone: '091', message: 'مرحبا' });
+    assert.equal(res.status, 400, 'malformed email rejected server-side');
 
     // Local retention covers every growing table; VACUUM only after deletes.
     assert.deepEqual(LOCAL_RETENTION.map(r => [r.table, r.days]),

@@ -19,25 +19,36 @@ export function createPeerMonitor(deps: PeerMonitorDeps) {
   const threshold = deps.failureThreshold ?? 2;
   const reminderMs = deps.reminderMs ?? 6 * 60 * 60 * 1000;
   let failures = 0;
+  let checking: Promise<{ configured: boolean; ok: boolean | null; failures: number }> | null = null;
   let alertedAt = 0;
   let lastCheckAt = 0;
   let ok: boolean | null = null;
 
   async function check(): Promise<{ configured: boolean; ok: boolean | null; failures: number }> {
+    if (checking) return checking;
+    checking = checkOnce().finally(() => { checking = null; });
+    return checking;
+  }
+
+  async function checkOnce(): Promise<{ configured: boolean; ok: boolean | null; failures: number }> {
     const base = (deps.url() || '').trim().replace(/\/+$/, '');
     if (!base) return { configured: false, ok, failures };
     lastCheckAt = now();
     let healthy = false;
     let detail = '';
     try {
-      const res = await deps.fetchImpl(`${base}/health`, {
+      const res = await deps.fetchImpl(`${base}/api/health`, {
         headers: { 'User-Agent': 'Dollar-Price-Web/1.0' },
         signal: AbortSignal.timeout(10000),
         redirect: 'error',
       });
-      healthy = res.ok;
-      if (!healthy) detail = `HTTP ${res.status}`;
-      try { await res.body?.cancel(); } catch { /* ignore */ }
+      if (!res.ok) detail = `HTTP ${res.status}`;
+      else {
+        // A 200 HTML shell (wrong URL / SPA fallback) is not health.
+        const body: any = await res.json().catch(() => null);
+        healthy = body?.status === 'online';
+        if (!healthy) detail = 'رد غير متوقع من فحص الصحة';
+      }
     } catch {
       detail = 'تعذر الاتصال';
     }

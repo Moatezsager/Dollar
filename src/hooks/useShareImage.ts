@@ -1,38 +1,45 @@
 import { useState } from "react";
 import { HistoryPoint } from "../types/rates";
 
+export interface ShareCardData {
+  code: string; name: string; price: number; isGold: boolean;
+  max: number | null; min: number | null; avg: number | null;
+  trend: 'up' | 'down' | 'flat' | null;
+}
+
+// 24h stats only from real readings; fewer than two means unknown, not
+// max=min=avg=current price dressed up as a day range.
+export function shareCardStats(history: HistoryPoint[], code: string, price: number, isGold: boolean, now = Date.now()): ShareCardData {
+  const cutoff = now - 24 * 60 * 60 * 1000;
+  const values = history
+    .filter(h => Date.parse(h.time) >= cutoff)
+    .map(h => code === 'USD_CASH' ? h.usdParallel || h.ratesParallel?.USD || 0
+      : code === 'USD_CHECKS' ? h.ratesParallel?.USD_CHECKS || h.ratesParallel?.USD_JBANK || h.ratesParallel?.USD_NCB || 0
+      : h.ratesParallel?.[code] || 0)
+    .filter(v => Number.isFinite(v) && v > 0);
+  if (values.length < 2) return { code, name: '', price, isGold, max: null, min: null, avg: null, trend: null };
+  return {
+    code, name: '', price, isGold,
+    max: Math.max(...values), min: Math.min(...values),
+    avg: values.reduce((a, b) => a + b, 0) / values.length,
+    trend: price > values[0] ? 'up' : price < values[0] ? 'down' : 'flat',
+  };
+}
+
 export function useShareImage(
   history: HistoryPoint[],
   triggerHaptic: (pattern?: number | number[]) => void,
   addToast: (title: string, message: string, type?: 'info' | 'up' | 'down') => void
 ) {
   const [isGeneratingShareImage, setIsGeneratingShareImage] = useState(false);
-  const [shareData, setShareData] = useState<any>(null);
+  const [shareData, setShareData] = useState<ShareCardData | null>(null);
 
   const handleShareCardImage = async (code: string, name: string, price: number, isGold = false) => {
     if (isGeneratingShareImage) return;
     setIsGeneratingShareImage(true);
     triggerHaptic(10);
     try {
-      // Calculate stats for the last 24h
-      const now = new Date();
-      const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-      const values = history
-        .filter(h => new Date(h.time) >= cutoff)
-        .map(h => {
-          if (isGold) return h.ratesParallel?.[code] || (h as any).rates?.gold?.karat18 || 0;
-          if (code === 'USD_CASH') return h.usdParallel || h.ratesParallel?.USD || 0;
-          if (code === 'USD_CHECKS') return h.ratesParallel?.USD_CHECKS || h.ratesParallel?.USD_JBANK || h.ratesParallel?.USD_NCB || 0;
-          return h.ratesParallel?.[code] || 0;
-        })
-        .filter(v => v > 0);
-
-      const max = values.length > 0 ? Math.max(...values) : price;
-      const min = values.length > 0 ? Math.min(...values) : price;
-      const avg = values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : price;
-      const trend = price >= (values[0] || price) ? 'up' : 'down';
-
-      setShareData({ code, name, price, max, min, avg, trend, isGold });
+      setShareData({ ...shareCardStats(history, code, price, isGold), name });
 
       // Ensure fonts & React DOM state are ready before capturing
       if (typeof document !== 'undefined' && document.fonts?.ready) {
@@ -41,6 +48,7 @@ export function useShareImage(
       await new Promise(resolve => setTimeout(resolve, 120));
 
       const node = document.getElementById('share-card-node');
+      if (!node) throw new Error('share card node missing');
       if (node) {
         const fileName = `dinar-index-${code}.png`;
         const { toPng } = await import("html-to-image");
@@ -54,7 +62,7 @@ export function useShareImage(
           if (navigator.canShare && navigator.canShare({ files: [file] })) {
             await navigator.share({
               title: 'مؤشر الدينار',
-              text: `سعر ${name} الآن: ${price.toFixed(2)} د.ل`,
+              text: `سعر ${name} الآن: ${price.toFixed(isGold ? 0 : 2)} د.ل`,
               files: [file]
             });
             return;
@@ -68,7 +76,8 @@ export function useShareImage(
         link.click();
         addToast('تم الحفظ', 'تم حفظ صورة السعر بنجاح', 'info');
       }
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return; // visitor cancelled the share sheet
       console.error(err);
       addToast('خطأ', 'فشل إنشاء الصورة للمشاركة', 'down');
     } finally {

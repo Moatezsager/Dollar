@@ -20,7 +20,7 @@ router.delete('/error-logs', async (req: express.Request, res: express.Response)
   } catch (err: any) {
     console.error("Error deleting error logs:", err);
     if (!res.headersSent) {
-      res.status(500).json({ success: false, message: err.message || "فشل مسح السجلات" });
+      res.status(500).json({ success: false, message: "فشل مسح السجلات" });
     }
   }
 });
@@ -28,13 +28,15 @@ router.delete('/error-logs', async (req: express.Request, res: express.Response)
 router.get('/error-logs', async (req: express.Request, res: express.Response) => {
   try {
     if (!supabase || !supabaseAnonKey || supabaseAnonKey.includes('dummy')) {
-      return res.json({ success: true, logs: [] });
+      return res.status(503).json({ success: false, logs: [], message: "قاعدة بيانات Supabase غير متصلة" });
     }
-    
-    const limit = parseInt(req.query.limit as string) || 50;
+
+    const requested = parseInt(req.query.limit as string, 10);
+    const limit = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), 200) : 50;
     const { data, error } = await supabase
       .from('error_logs')
-      .select('*')
+      // Only what the panel renders; stack traces stay server-side.
+      .select('id, message, context, url, created_at')
       .order('created_at', { ascending: false })
       .limit(limit);
       
@@ -44,7 +46,7 @@ router.get('/error-logs', async (req: express.Request, res: express.Response) =>
   } catch (err: any) {
     console.error("Error fetching error logs:", err);
     if (!res.headersSent) {
-      res.status(500).json({ success: false, message: err.message || "فشل جلب السجلات" });
+      res.status(500).json({ success: false, message: "فشل جلب السجلات" });
     }
   }
 });

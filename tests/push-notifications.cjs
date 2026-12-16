@@ -105,7 +105,7 @@ async function main() {
     assert(web.validPushSubscription(sub('safe')));
     const timeouts=[];
     for (const requestPath of ['/api/rates', '/api/push/subscribe', '/api/internal/admin/push/test']) {
-      web.timeoutMiddleware({path:requestPath},{setTimeout:limit=>timeouts.push(limit)},()=>{});
+      web.timeoutMiddleware({path:requestPath},{setTimeout:limit=>timeouts.push(limit),json(){return this;},send(){return this;},sendStatus(){return this;}},()=>{});
     }
     assert.deepEqual(timeouts,[5000,15000,15000],'Push network budget must fit inside the HTTP timeout; other APIs stay unchanged');
     for(const endpoint of ['http://fcm.googleapis.com/a','https://127.0.0.1/a','https://fcm.googleapis.com.evil.test/a','https://user:pass@fcm.googleapis.com/a']) assert(!web.validPushSubscription({...sub('safe'),endpoint}));
@@ -119,6 +119,8 @@ async function main() {
     insert(row('local'));
     assert.equal((await web.pushOverview()).subscribers,0,'Empty remote storage must not resurrect a local subscription');
     remoteFailure=true; web.invalidatePushSubscribers();
+    assert.equal((await web.pushOverview()).degraded, true, 'remote read failure is reported, not shown as zero subscribers');
+    await assert.rejects(web.sendPushNotificationToAll('fixture','fixture','/'), /تعذرت قراءة قائمة المشتركين/, 'campaign refuses a partial audience');
     assert.equal((await web.pushOverview()).subscribers,1);
     remoteFailure=false; remote=Array.from({length:1001},(_,index)=>row(index)); web.invalidatePushSubscribers();
     const before=queries;

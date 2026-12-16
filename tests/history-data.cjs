@@ -158,13 +158,17 @@ async function main() {
   vm.runInNewContext(transformSync(fs.readFileSync(path.join(process.cwd(), 'src/utils/detectCurrency.ts'), 'utf8'), {
     loader: 'ts', format: 'cjs', target: 'node20'
   }).code, { module: detectModule, exports: detectModule.exports });
+  const converterModule = { exports: {} };
+  vm.runInNewContext(transformSync(fs.readFileSync(path.join(process.cwd(), 'src/utils/converter.ts'), 'utf8'), {
+    loader: 'ts', format: 'cjs', target: 'node20'
+  }).code, { module: converterModule, exports: converterModule.exports });
   const hook = { exports: {} };
   vm.runInNewContext(transformSync(fs.readFileSync(path.join(process.cwd(), 'src/hooks/useRatesCalculations.ts'), 'utf8'), {
     loader: 'ts', format: 'cjs', target: 'node20'
   }).code, { module: hook, exports: hook.exports, Date: Clock, Map, Set, require: name => ({
     react: { useMemo: run => run(), useState: value => [value, () => {}] },
     '../types/rates': { CURRENCIES: [], METAL_IDS: [] }, './usePriceFlash': { usePriceFlash: () => null },
-    'lucide-react': {}, '../utils/rateHistory': daily, '../utils/detectCurrency': detectModule.exports,
+    'lucide-react': {}, '../utils/rateHistory': daily, '../utils/detectCurrency': detectModule.exports, '../utils/converter': converterModule.exports,
   }[name]) });
   const calculated = hook.exports.useRatesCalculations({ rates: state.rates, history: observations, configTerms: [],
     selectedRate: { code: 'USD', name: 'Official USD', market: 'official' } });

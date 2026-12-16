@@ -122,6 +122,10 @@ async function main() {
   assert.equal(current.items.find(item => item.id === 'GOLD_SCRAP_18').close, 830, 'Stale compatibility metals cannot replace newer authoritative values');
   assert.equal(current.items.find(item => item.id === 'GBP').observations, 0);
   assert.equal(current.items.find(item => item.id === 'GBP').changePct, null, 'No observations this week is not evidence of zero movement');
+  const gbpEdited = api.applyHarvestEdits(current, { edits: [{ id: 'GBP', close: 13, high: 13 }] });
+  assert.equal(gbpEdited.items.find(item => item.id === 'GBP').change, null, 'Editing a carried close must not fabricate a weekly change');
+  const carriedOnly = api.buildWeeklyHarvest([], [], [], currentTime, [row('2026-10-23T19:00:00Z', { USD: 10.2 })], [], 'current');
+  assert(api.harvestSocialCaption(carriedOnly).includes('لا رصد هذا الأسبوع'), 'caption labels a carried price as unobserved this week');
   const lastWeek = api.buildWeeklyHarvest(priorRows, [], [], new Date(current.start));
   for (const item of lastWeek.items) assert.equal(current.items.find(next => next.id === item.id).open, item.close, 'Opening equals the last closed weekly report');
   assert.equal(api.harvestReportUrl(current), 'https://dollar-price-qp14.onrender.com/');

@@ -47,7 +47,7 @@ export function harvestNotes(items: WeeklyItem[]): string[] {
 }
 export function harvestSocialCaption(data: WeeklyHarvestData): string {
   const main = data.items.filter(item => ['USD', 'USD_CHECKS', 'EUR'].includes(item.id));
-  const movement = (item: WeeklyItem) => item.changePct === null ? 'مقارنة غير متاحة' : item.changePct === 0 ? '━ دون تغير' : `${item.changePct > 0 ? '↑ +' : '↓ −'}${Math.abs(item.changePct).toFixed(2)}%`;
+  const movement = (item: WeeklyItem) => item.observations === 0 ? 'لا رصد هذا الأسبوع (آخر سعر معروف)' : item.changePct === null ? 'مقارنة غير متاحة' : item.changePct === 0 ? '━ دون تغير' : `${item.changePct > 0 ? '↑ +' : '↓ −'}${Math.abs(item.changePct).toFixed(2)}%`;
   const prices = main.map(item => `${item.name}: ${harvestNumber(item.close, item.id)} د.ل | ${movement(item)}`);
   const mover = data.biggestMover;
   return [`📊 ${data.title} | مؤشر الدينار`, data.dateRange, '', ...prices,
@@ -153,7 +153,9 @@ export function applyHarvestEdits(data: WeeklyHarvestData, input: { title?: unkn
     if (next.high < Math.max(next.open, next.close, next.low) || next.low > Math.min(next.open, next.close, next.high))
       throw new Error(`راجع أرقام ${item.name}: الأعلى لا يقل عن أول وآخر رصد، والأدنى لا يتجاوزهما.`);
     if (edit.open !== undefined || edit.close !== undefined) delete next.dailyCloses;
-    next.change = next.observations > 1 || next.previousClose !== undefined ? next.close - next.open : null;
+    // No current-week observation means no movement, even after editing
+    // the carried close: an edit must not fabricate a weekly change.
+    next.change = next.observations > 0 && (next.observations > 1 || next.previousClose !== undefined) ? next.close - next.open : null;
     next.changePct = next.change === null ? null : next.change / next.open * 100;
     return next;
   });

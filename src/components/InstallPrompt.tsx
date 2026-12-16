@@ -14,28 +14,41 @@ export default function InstallPrompt() {
   }, [showPrompt]);
 
   useEffect(() => {
-    const dismissed = safeStorage.getItem('installPromptDismissed');
-    if (dismissed && Date.now() - parseInt(dismissed, 10) < 7 * 24 * 60 * 60 * 1000) {
-      return;
-    }
-
     let promptTimer: number | undefined;
 
-    // Detect iOS
-    const isIosDevice = /iPad|iPhone|iPod/.test(navigator.userAgent) || 
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    
-    // Check if running as PWA
-    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || 
-      (window.navigator as any).standalone === true;
+    // Install counting is independent of the prompt: previously a
+    // dismissed prompt (or standalone mode) returned before this listener
+    // was registered, so installs from the browser menu were never
+    // counted, while nothing stopped the same browser counting twice.
+    // One recorded install event per browser profile, DNT/GPC respected.
+    const handleAppInstalled = async () => {
+      setShowPrompt(false);
+      setDeferredPrompt(null);
+      if (navigator.doNotTrack === '1' || (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl) return;
+      if (safeStorage.getItem('installCounted')) return;
+      safeStorage.setItem('installCounted', String(Date.now()));
+      try {
+        await fetch('/api/track/install', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ platform: 'appinstalled_event' })
+        });
+      } catch {}
+    };
+    window.addEventListener('appinstalled', handleAppInstalled);
 
-    if (isStandalone) {
-      return;
+    const dismissed = safeStorage.getItem('installPromptDismissed');
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as any).standalone === true;
+    if (isStandalone || (dismissed && Date.now() - parseInt(dismissed, 10) < 7 * 24 * 60 * 60 * 1000)) {
+      return () => window.removeEventListener('appinstalled', handleAppInstalled);
     }
 
+    // Detect iOS
+    const isIosDevice = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     if (isIosDevice) {
       setIsIOS(true);
-      // Delay showing prompt slightly
       promptTimer = window.setTimeout(() => setShowPrompt(true), 3000);
     }
 
@@ -44,21 +57,7 @@ export default function InstallPrompt() {
       setDeferredPrompt(e);
       promptTimer = window.setTimeout(() => setShowPrompt(true), 3000);
     };
-
-    const handleAppInstalled = async () => {
-      try {
-        await fetch('/api/track/install', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ platform: 'appinstalled_event' })
-        });
-      } catch {}
-      setShowPrompt(false);
-      setDeferredPrompt(null);
-    };
-
     window.addEventListener('beforeinstallprompt', handler);
-    window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
       if (promptTimer) window.clearTimeout(promptTimer);

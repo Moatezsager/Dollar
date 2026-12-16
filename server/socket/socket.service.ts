@@ -131,7 +131,7 @@ export function initSocketIO(server: HttpServer): SocketIOServer {
       }
     } catch (e) {}
 
-    const ip = visitorIp(req.headers['x-forwarded-for'], req.socket?.remoteAddress);
+    const ip = visitorIp(req.headers, req.socket?.remoteAddress);
     const ua = String(req.headers['user-agent'] || '').slice(0, 500);
     const suppliedId = socket.handshake?.query?.deviceId;
     // Only a validated, client-persisted deviceId identifies a device.
@@ -180,10 +180,15 @@ export function initSocketIO(server: HttpServer): SocketIOServer {
           location: 'جاري التحديد...'
         };
         userLogs.unshift(visitorLog);
-        // Bounded snapshot: evict the oldest offline records first.
+        // Bounded snapshot: evict oldest offline records only. An online
+        // record is never evicted to make room — that deleted live devices
+        // (and reset their counters on reconnect) whenever more than 200
+        // devices were connected at once; the snapshot simply exceeds the
+        // cap while that many devices are actually online.
         while (userLogs.length > 200) {
           const evict = [...userLogs].reverse().findIndex(log => !log.isOnline && log !== visitorLog);
-          userLogs.splice(evict === -1 ? userLogs.length - 1 : userLogs.length - 1 - evict, 1);
+          if (evict === -1) break;
+          userLogs.splice(userLogs.length - 1 - evict, 1);
         }
       } else {
         userLogs.splice(userLogs.indexOf(visitorLog), 1);
@@ -219,10 +224,18 @@ export function initSocketIO(server: HttpServer): SocketIOServer {
         visitorLog.locationStatus = 'unavailable';
         visitorLog.locationAccuracy = 'unavailable';
       } else if (ipChanged || visitorLog.locationStatus !== 'approximate') {
-        visitorLog.location = 'جاري التحديد...';
-        visitorLog.locationStatus = 'pending';
-        visitorLog.locationAccuracy = 'pending';
-        void locateVisitor(ip).then(location => {
+        // Keep the previous honest label while retrying the same address;
+        // flipping to "pending" on every reconnect made the reading look
+        // unstable even when nothing had changed.
+        if (ipChanged || !visitorLog.locationStatus) {
+          visitorLog.location = 'جاري التحديد...';
+          visitorLog.locationStatus = 'pending';
+          visitorLog.locationAccuracy = 'pending';
+        }
+        // The edge country header is only trusted when the IP itself came
+        // from the trusted edge path, not from a direct public peer.
+        void locateVisitor(ip, ip !== String(req.socket?.remoteAddress || '').replace(/^::ffff:/i, '')
+          ? req.headers['cf-ipcountry'] : undefined).then(location => {
           if (!trackingAllowed() || !userLogs.includes(visitorLog) || visitorLog.ip !== ip) return;
           Object.assign(visitorLog, location);
           broadcastUserLogs();

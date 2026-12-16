@@ -20,8 +20,11 @@ function fixture(fetcher) {
 }
 async function main() {
   let requests = 0, fail = false;
+  let lastLocationUrl = '';
   const details = fixture(async (url, options) => {
-    requests++; assert(url.startsWith('https://ipwho.is/')); assert(options.signal); assert.equal(options.redirect, 'error');
+    requests++; lastLocationUrl = url;
+    assert(url.startsWith('https://ipwho.is/')); assert(options.signal); assert.equal(options.redirect, 'error');
+    assert(!/city|region/.test(url), 'city/region are not even requested');
     if (fail) throw Error('fixture offline');
     return { ok: true, status: 200, json: async () => ({ success: true, country: 'Libya', country_code: 'LY', region: 'Tripoli District', city: 'Tripoli', connection: { isp: 'Libya Telecom', org: 'LTT', asn: 212238 } }) };
   });
@@ -60,25 +63,52 @@ async function main() {
   assert.equal(details.normalizeVisitorPage('/about'), '/about');
   assert.equal(details.normalizeVisitorPage('/admin'), null);
   assert.equal(details.describeVisitor(android + ' Googlebot').deviceType, 'Bot');
-  assert.equal(details.visitorIp('1.2.3.4, 8.8.8.8', '127.0.0.1'), '8.8.8.8');
-  assert.equal(details.visitorIp(undefined, '::ffff:127.0.0.1'), '127.0.0.1');
-  assert.equal(details.visitorIp('https://example.com'), '');
-  // Client-set direct headers must never override the proxy chain: the
-  // service is not behind Cloudflare, so CF-Connecting-IP / X-Real-IP are
-  // spoofable and would fake location/network or burn the lookup budget.
-  assert.equal(details.visitorIp('1.2.3.4, 8.8.8.8', '127.0.0.1', '9.9.9.9'), '8.8.8.8');
-  assert.equal(details.visitorIp('8.8.8.8, 10.0.0.5', '127.0.0.1'), '8.8.8.8', 'internal private hop skipped');
+  // Render/Cloudflare chain: [forged..., real client, CF edge], peer is
+  // Render's private ingress. The old rightmost-public rule returned the
+  // rotating edge address (104.23.160.178 here) — the random-location bug.
+  const renderChain = { 'x-forwarded-for': '1.2.3.4, 8.8.8.8, 104.23.160.178', 'cf-connecting-ip': '8.8.8.8' };
+  assert.equal(details.visitorIp(renderChain, '10.0.0.1'), '8.8.8.8', 'edge header wins over forged XFF');
+  assert.equal(details.visitorIp({ 'x-forwarded-for': renderChain['x-forwarded-for'] }, '10.0.0.1'), '8.8.8.8',
+    'XFF fallback skips the edge hop, ignores forged entries');
+  assert.equal(details.visitorIp({ 'x-forwarded-for': '8.8.8.8, 104.23.160.178' }, '10.0.0.1'), '8.8.8.8');
+  assert.equal(details.visitorIp({ 'true-client-ip': '8.8.4.4', 'x-forwarded-for': '1.2.3.4, 104.23.160.178' }, '10.0.0.1'), '8.8.4.4');
+  assert.equal(details.visitorIp({ 'x-forwarded-for': '8.8.8.8' }, '127.0.0.1'), '8.8.8.8', 'single-hop/local fallback');
+  assert.equal(details.visitorIp({}, '::ffff:127.0.0.1'), '127.0.0.1');
+  assert.equal(details.visitorIp({ 'x-forwarded-for': 'https://example.com' }), '');
+  // Direct public peer (no platform ingress): forwarded headers are
+  // client-controlled and must not spoof the address...
+  assert.equal(details.visitorIp(renderChain, '9.9.9.9'), '9.9.9.9', 'edge headers ignored for a direct public peer, however consistent');
+  // Same page re-reported within 30s (reconnect/second tab) is presence,
+  // not another pageview; after the window it counts again.
+  const pageLog = { pages: [], pageViews: 0 };
+  details.applyVisitorPage(pageLog, '/', '2026-12-16T10:00:00.000Z');
+  details.applyVisitorPage(pageLog, '/', '2026-12-16T10:00:10.000Z');
+  assert.equal(pageLog.pageViews, 1, 'reconnect replay does not inflate pageViews');
+  details.applyVisitorPage(pageLog, '/', '2026-12-16T10:01:00.000Z');
+  assert.equal(pageLog.pageViews, 2);
   for (const ip of ['', 'bad', '127.0.0.1', '10.1.2.3', '172.31.0.1', '192.168.1.1', '100.64.0.1', '169.254.169.254', '::1', 'fc00::1', 'fe80::1', '::ffff:127.0.0.1', '2001:db8::1', '224.0.0.1']) await details.locateVisitor(ip);
   assert.equal(requests, 0, 'No private/reserved/invalid address leaves the server');
   const locations = await Promise.all([details.locateVisitor('8.8.8.8'), details.locateVisitor('8.8.8.8')]);
   assert.equal(requests, 1); assert.equal(locations[0].locationStatus, 'approximate');
-  assert.equal(locations[0].locationAccuracy, 'city'); assert.equal(locations[0].locationCity, 'Tripoli');
-  assert.equal(locations[0].locationRegion, 'Tripoli District'); assert.equal(locations[0].locationCountryCode, 'LY');
+  // Country of the network only: the provider city (Tripoli here) must
+  // never surface as the visitor's city.
+  assert.equal(locations[0].locationAccuracy, 'country'); assert.equal(locations[0].locationCity, '');
+  assert.equal(locations[0].locationRegion, ''); assert.equal(locations[0].locationCountryCode, 'LY');
+  assert(locations[0].location.includes('ليبيا') && locations[0].location.includes('دولة الشبكة'));
   assert.equal(locations[0].networkProvider, 'Libya Telecom'); assert.equal(locations[0].networkAsn, 'AS212238');
   const countryOnly = fixture(async () => ({ ok: true, status: 200,
     json: async () => ({ success: true, country: 'Libya', country_code: 'LY', region: '', city: '' }) }));
   const countryLocation = await countryOnly.locateVisitor('8.8.4.4');
   assert.equal(countryLocation.locationAccuracy, 'country'); assert.equal(countryLocation.locationCity, '');
+  // Edge country header: no external request at all; XX/T1 fall through.
+  let edgeRequests = 0;
+  const edge = fixture(async () => { edgeRequests++; return { ok: true, status: 200,
+    json: async () => ({ success: true, country: 'Libya', country_code: 'LY' }) }; });
+  const edgeLocation = await edge.locateVisitor('8.8.8.8', 'LY');
+  assert.equal(edgeRequests, 0, 'CF-IPCountry needs no provider lookup');
+  assert.equal(edgeLocation.locationAccuracy, 'country'); assert.equal(edgeLocation.locationCountryCode, 'LY');
+  await edge.locateVisitor('8.8.4.4', 'XX'); assert.equal(edgeRequests, 1, 'XX is not a country');
+  await edge.locateVisitor('1.1.1.1', 'T1'); assert.equal(edgeRequests, 2, 'T1 (Tor) is not a country');
   const localLocation = await countryOnly.locateVisitor('192.168.1.5');
   assert.equal(localLocation.locationAccuracy, 'local');
   await details.locateVisitor('8.8.8.8'); assert.equal(requests, 1);
@@ -114,7 +144,7 @@ async function main() {
     'push.service': 'export const queueRatePush = () => {};',
     'visitor-details.service': `export const {describeVisitor,visitorIp,mergeVisitorLogs,applyVisitorPage,normalizeVisitorPage} = globalThis.__visitorFixture;
       export async function locateVisitor(ip) { globalThis.__visitorFixture.lookups.push(ip); await new Promise(r=>setTimeout(r,5));
-        return {location:ip,locationStatus:'approximate',locationAccuracy:'city',locationCity:'Tripoli',locationRegion:'',locationCountry:'Libya',locationCountryCode:'LY',networkProvider:'Fixture ISP',networkAsn:'AS1'}; }`
+        return {location:'ليبيا — دولة الشبكة تقريبية',locationStatus:'approximate',locationAccuracy:'country',locationCity:'',locationRegion:'',locationCountry:'Libya',locationCountryCode:'LY',networkProvider:'Fixture ISP',networkAsn:'AS1'}; }`
   };
   const built = await build({ entryPoints: ['server/socket/socket.service.ts'], bundle: true, platform: 'node', format: 'cjs', packages: 'external', write: false,
     plugins: [{ name: 'isolate', setup(p) {
@@ -129,14 +159,14 @@ async function main() {
   async function client(id, options = {}) {
     const socket = connect(url, { autoConnect: false, transports: ['websocket'], query: id ? { deviceId: id } : {},
       extraHeaders: { 'user-agent': android, 'accept-language': 'ar-LY,ar;q=0.9',
-        'x-forwarded-for': options.ip || '1.2.3.4, 8.8.8.8', ...options.headers }, auth: options.auth || {} });
+        'x-forwarded-for': options.ip || '1.2.3.4, 8.8.8.8, 104.23.160.178', 'cf-connecting-ip': options.cfIp || '8.8.8.8', ...options.headers }, auth: options.auth || {} });
     clients.push(socket); socket.on('visitor_details_request', () => socket.emit('visitor_device',
       { model: options.model || 'SM-S918B', platformVersion: '14.0.0', screenWidth: 1080, screenHeight: 2340,
         language: 'ar-LY', page: options.page || '/' }));
     socket.receivedPrices = []; socket.on('rates_update', data => socket.receivedPrices.push(data));
     socket.onlineCounts = []; socket.on('online_count', data => socket.onlineCounts.push(data.count));
     await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect(); });
-    await pause(30); return socket;
+    await pause(60); return socket;
   }
   try {
     const publicLogs = [];
@@ -152,7 +182,8 @@ async function main() {
     assert.equal(deviceOne.connections, 2); assert.equal(deviceOne.firstVisit, firstVisit);
     assert.equal(deviceOne.os, 'Android 14'); assert.equal(deviceOne.language, 'ar-LY');
     assert.equal(deviceOne.screenWidth, 1080); assert.equal(deviceOne.currentPage, '/');
-    assert.equal(deviceOne.locationAccuracy, 'city'); assert.equal(deviceOne.networkProvider, 'Fixture ISP');
+    assert.equal(deviceOne.locationAccuracy, 'country'); assert.equal(deviceOne.locationCity, '');
+    assert.equal(deviceOne.pageViews, 1, 'second tab/reconnect does not recount the same page'); assert.equal(deviceOne.networkProvider, 'Fixture ISP');
     one.disconnect(); await pause(30); assert.equal(state.logs.find(l => l.deviceId === 'device-one').isOnline, true, 'Other tab remains online');
     const lookups = state.lookups.length;
     for (const options of [{ auth: { tracking: false } }, { headers: { dnt: '1' } }, { headers: { 'sec-gpc': '1' } }]) {
@@ -166,7 +197,7 @@ async function main() {
     assert.equal(publicLogs.length, 0, 'No admin room: visitor logs are never broadcast');
     // Same device from a different IP/session stays one record.
     const beforeIpChange = state.logs.length;
-    const roamed = await client('device-one', { ip: '9.9.9.9', page: '/about' });
+    const roamed = await client('device-one', { ip: '9.9.9.9, 104.23.160.99', cfIp: '9.9.9.9', page: '/about' });
     assert.equal(state.logs.length, beforeIpChange, 'IP change must not duplicate the device');
     const roamedLog = state.logs.find(l => l.deviceId === 'device-one');
     assert.equal(roamedLog.ip, '9.9.9.9'); assert.equal(roamedLog.firstVisit, firstVisit);
@@ -203,7 +234,53 @@ async function main() {
     assert.equal(legacy[0].visits, 6, 'Summed visits plus the new session after 2h away');
     assert.equal(legacy[0].connections, 8); assert.equal(legacy[0].firstVisit, oldIso);
     console.log('PASS real Socket.IO: no log broadcast, DNT/GPC/config opt-out, live rates, same-IP devices, multiple tabs, validated model');
+    // More than 200 devices online at once: online records are never
+    // evicted to enforce the snapshot cap.
+    state.logs.forEach(log => { log.isOnline = true; });
+    const beforeCap = state.logs.length;
+    for (let i = 0; i < 200; i++) state.logs.push({ id: 'cap-' + i, deviceId: 'cap-' + i, ip: '8.8.8.8',
+      userAgent: android, deviceType: 'Mobile', deviceName: 'x', timestamp: oldIso, last_active: oldIso,
+      firstVisit: oldIso, visits: 1, connections: 1, isOnline: true, pages: [] });
+    await client('cap-newcomer');
+    assert.equal(state.logs.length, beforeCap + 201, 'no online record evicted for the cap');
+    assert(state.logs.some(log => log.deviceId === 'cap-0'));
     console.log('PASS identity: IP/session change keeps one record, no-id sockets make no card, legacy duplicates merge, pages/screen/language recorded');
   } finally { clients.forEach(s => s.disconnect()); await new Promise(resolve => io.close(resolve)); delete global.__visitorFixture; }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+async function clientIpRateLimit() {
+  // Per-IP limits must key on the visitor, not the rotating CF edge:
+  // same visitor through another edge/forged XFF shares one bucket,
+  // a different visitor behind the same edge gets their own.
+  const express = require('express');
+  const { rateLimit } = require('express-rate-limit');
+  const built = await build({ stdin: { contents: "export { clientIpMiddleware } from './server/middleware/security';",
+      resolveDir: process.cwd(), loader: 'ts' },
+    bundle: true, platform: 'node', format: 'cjs', packages: 'external', write: false,
+    plugins: [{ name: 'isolate', setup(p) {
+      p.onResolve({ filter: /\/config$/ }, () => ({ path: 'config', namespace: 'mock' }));
+      p.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: 'export const appConfig = {};', loader: 'ts' }));
+    } }] });
+  const mod = new Module(path.join(process.cwd(), 'tests/security-isolated.cjs'), module);
+  mod.paths = module.paths; mod._compile(built.outputFiles[0].text, mod.id);
+  const app = express();
+  app.set('trust proxy', 2);
+  app.use(mod.exports.clientIpMiddleware);
+  app.get('/probe', rateLimit({ windowMs: 60000, limit: 2, standardHeaders: false, legacyHeaders: false }),
+    (req, res) => res.json({ ip: req.ip }));
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = 'http://127.0.0.1:' + server.address().port + '/probe';
+  const probe = headers => fetch(base, { headers }).then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+  try {
+    const first = await probe({ 'cf-connecting-ip': '8.8.8.8', 'x-forwarded-for': '1.1.1.1, 8.8.8.8, 104.23.160.1' });
+    assert.equal(first.body.ip, '8.8.8.8');
+    await probe({ 'cf-connecting-ip': '8.8.8.8', 'x-forwarded-for': '2.2.2.2, 8.8.8.8, 104.23.160.2' });
+    const third = await probe({ 'cf-connecting-ip': '8.8.8.8', 'x-forwarded-for': '3.3.3.3, 8.8.8.8, 104.23.160.3' });
+    assert.equal(third.status, 429, 'edge rotation/forged XFF does not reset the bucket');
+    const other = await probe({ 'cf-connecting-ip': '9.9.9.9', 'x-forwarded-for': '9.9.9.9, 104.23.160.1' });
+    assert.equal(other.status, 200, 'another visitor behind the same edge is not throttled');
+    assert.equal(other.body.ip, '9.9.9.9');
+    console.log('PASS client IP: rate limits key on the visitor, not the Cloudflare edge');
+  } finally { await new Promise(resolve => server.close(resolve)); }
+}
+main().then(clientIpRateLimit).catch(error => { console.error(error); process.exitCode = 1; });

@@ -8,6 +8,7 @@ import { Server as SocketIOServer } from "socket.io";
 
 // Middlewares
 import {
+  clientIpMiddleware,
   ipBanMiddleware,
   suspiciousActivityMiddleware,
   userAgentMiddleware,
@@ -53,10 +54,15 @@ export async function createApp(io: SocketIOServer) {
   const jsonBody = express.json();
   // The image route parses its larger payload after admin authentication.
   app.use((req, res, next) => /^\/api\/(?:admin|internal\/admin)\/weekly-harvest\/send-telegram\/?$/i.test(req.path) ? next() : jsonBody(req, res, next));
-  app.set('trust proxy', 1);
+  // Two trusted hops in front of this process on Render: its private
+  // ingress and the Cloudflare edge. `trust proxy: 1` resolved req.ip to
+  // the rotating edge address instead of the visitor (see visitorIp);
+  // clientIpMiddleware below pins the exact address regardless.
+  app.set('trust proxy', 2);
   app.use(['/api/public/rates', '/api/premium/rates'], developerApiHeaders);
 
   // Security Middlewares
+  app.use(clientIpMiddleware);
   app.use(ipBanMiddleware);
   app.use(suspiciousActivityMiddleware);
   app.use(userAgentMiddleware);

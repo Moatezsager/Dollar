@@ -4,6 +4,7 @@ import rateLimit, { MemoryStore, ipKeyGenerator } from "express-rate-limit";
 import { PUBLIC_API_DEFAULTS, PUBLIC_API_BOUNDS, PUBLIC_API_CAPACITY } from '../../shared/developerApi';
 import helmet from "helmet";
 import { appConfig } from "../config";
+import { visitorIp } from "../services/visitor-details.service";
 
 export interface ApiStat {
   timestamp: string;
@@ -43,6 +44,23 @@ export const developerApiHeaders: express.RequestHandler = (_req, res, next) => 
   res.set({ 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Accept',
     'Access-Control-Expose-Headers': 'Retry-After, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset' });
+  next();
+};
+
+/**
+ * Pin req.ip to the real visitor address (see visitorIp for the Render/
+ * Cloudflare chain). Without this, Express `trust proxy` alone resolved
+ * to the rotating Cloudflare edge address, so every per-IP rate limit,
+ * ban and API quota was keyed on a shared edge IP: unrelated visitors
+ * throttled/banned each other and one attacker rotated away freely.
+ * Runs before every limiter and ban check.
+ */
+export const clientIpMiddleware = (req: express.Request, _res: express.Response, next: express.NextFunction) => {
+  const ip = visitorIp(req.headers, req.socket?.remoteAddress);
+  if (ip) {
+    Object.defineProperty(req, 'ip', { value: ip, configurable: true });
+    Object.defineProperty(req, 'ips', { value: [ip], configurable: true });
+  }
   next();
 };
 

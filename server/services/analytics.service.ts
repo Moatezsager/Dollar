@@ -26,13 +26,18 @@ export function tripoliDaySqlRange(now: number) {
 export function summarizeAnalytics(rows: any[], days: number, now: number, comparable: boolean) {
   const { start, previousStart, previousEnd } = analyticsWindow(days, now);
   const trend = Array.from({ length: days }, (_, i) => ({ date: dayKey(start + i * DAY), pageviews: 0, ids: new Set<string>() }));
+  // visitor_id -> distinct Tripoli days seen, for an honest "returning"
+  // reading (see below). Sessions are counted separately.
   const visitors = new Map<string, Set<string>>();
   const previousVisitors = new Set<string>();
   const sessions = new Set<string>();
   const deviceTypes: Record<string, number> = {}, browsers: Record<string, number> = {}, os: Record<string, number> = {};
   const pages: Record<string, number> = {}, sources: Record<string, number> = {};
   let totalPageviews = 0, previousPageviews = 0;
-  const count = (map: Record<string, number>, key: string) => { map[key || 'غير معروف'] = (map[key || 'غير معروف'] || 0) + 1; };
+  const count = (map: Record<string, number>, key: string) => {
+    const label = !key || key === 'Unknown' ? 'غير معروف' : key;
+    map[label] = (map[label] || 0) + 1;
+  };
   for (const row of rows) {
     const time = timestamp(String(row.created_at));
     if (!Number.isFinite(time) || time > now || time < previousStart || !row.visitor_id || row.device_type === 'Bot') continue;
@@ -44,7 +49,8 @@ export function summarizeAnalytics(rows: any[], days: number, now: number, compa
     const entry = trend[Math.floor((time - start) / DAY)];
     entry.pageviews++; entry.ids.add(row.visitor_id);
     if (!visitors.has(row.visitor_id)) visitors.set(row.visitor_id, new Set());
-    if (row.session_id) { visitors.get(row.visitor_id)!.add(row.session_id); sessions.add(`${row.visitor_id}:${row.session_id}`); }
+    visitors.get(row.visitor_id)!.add(entry.date);
+    if (row.session_id) sessions.add(`${row.visitor_id}:${row.session_id}`);
     count(deviceTypes, row.device_type); count(browsers, row.browser_name); count(os, row.os_name);
     count(pages, String(row.page_path || '/').split(/[?#]/)[0].slice(0, 100));
     let source = 'مباشر / غير معروف';
@@ -54,11 +60,27 @@ export function summarizeAnalytics(rows: any[], days: number, now: number, compa
   const growth = (current: number, previous: number) => comparable && previous > 0 ? Math.round((current - previous) / previous * 1000) / 10 : null;
   return {
     summary: { totalPageviews, totalVisitors: visitors.size, sessions: sessions.size,
-      returningVisitors: [...visitors.values()].filter(s => s.size > 1).length,
+      // Returning = seen on more than one Tripoli day in the window. The
+      // old definition (more than one session) counted a second tab or a
+      // 31-minute idle break on the same day as a "returning visitor".
+      returningVisitors: [...visitors.values()].filter(daysSeen => daysSeen.size > 1).length,
       pageviewGrowth: growth(totalPageviews, previousPageviews), visitorGrowth: growth(visitors.size, previousVisitors.size) },
     previous: comparable ? { pageviews: previousPageviews, visitors: previousVisitors.size } : null,
     trend: trend.map(({ date, pageviews, ids }) => ({ date, pageviews, visitors: ids.size })),
-    deviceTypes, browsers, os, pages, sources
+    deviceTypes, browsers, os, pages, sources,
+    // What each reading actually measures, so no consumer has to guess:
+    // a visitor is a stored browser identity (not a person), a session is
+    // 30+ minutes of inactivity in that browser, distributions are
+    // pageview-weighted, and growth is null when the previous period is
+    // not fully comparable (local fallback, truncation, or zero base).
+    definitions: {
+      totalPageviews: 'مشاهدات صفحات مسجلة، بحد أقصى مشاهدة واحدة لكل صفحة وجلسة كل 30 ثانية؛ لا تشمل DNT/GPC والروبوتات المعروفة',
+      totalVisitors: 'هويات متصفح مميزة مسجلة، ليست أشخاصاً: مسح التخزين أو متصفح آخر يصنع هوية جديدة، والجهاز المشترك هوية واحدة',
+      sessions: 'جلسات متصفح تنتهي بعد 30 دقيقة خمول',
+      returningVisitors: 'هويات ظهرت في أكثر من يوم واحد (بتوقيت طرابلس) داخل الفترة',
+      distributions: 'توزيعات الأجهزة والمتصفحات والأنظمة والصفحات والمصادر موزونة بالمشاهدات لا بالزوار',
+      growth: 'مقارنة بالفترة السابقة بنفس الجزء المنقضي من اليوم؛ null عند عدم اكتمال المقارنة'
+    }
   };
 }
 

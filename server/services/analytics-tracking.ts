@@ -29,11 +29,18 @@ export async function recordPageview(req: any, res: any) {
   if (recent.size >= 10000) for (const [id, expires] of recent) if (expires <= now) recent.delete(id);
   if (recent.size >= 10000 || activeWrites >= 10) return res.status(429).set('Retry-After', '60').end();
   let source = '';
-  try { const url = new URL(referrer); if (['https:', 'http:'].includes(url.protocol)) source = url.origin; } catch {}
+  try {
+    const url = new URL(referrer);
+    // Same-site referrers are internal navigation, not a traffic source.
+    if (['https:', 'http:'].includes(url.protocol) && url.hostname !== String(req.headers.host || '').split(':')[0]) source = url.origin;
+  } catch {}
   const parsed = new UAParser(ua).getResult();
   const event = {
     visitor_id: visitorId, session_id: sessionId, page_path: pagePath, referrer: source,
-    device_type: parsed.device.type === 'mobile' ? 'Mobile' : parsed.device.type === 'tablet' ? 'Tablet' : 'Desktop',
+    // Unknown agents stay Unknown; defaulting them to Desktop invented a
+    // device class for anything UAParser could not classify.
+    device_type: parsed.device.type === 'mobile' ? 'Mobile' : parsed.device.type === 'tablet' ? 'Tablet'
+      : /Windows|macOS|Linux|Chrome OS/.test(parsed.os.name || '') ? 'Desktop' : 'Unknown',
     device_vendor: parsed.device.vendor || 'Unknown', device_model: parsed.device.model || 'Unknown',
     os_name: parsed.os.name || 'Unknown', os_version: parsed.os.version || '',
     browser_name: parsed.browser.name || 'Unknown', browser_version: parsed.browser.version || '',

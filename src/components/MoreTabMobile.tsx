@@ -13,7 +13,7 @@ interface MoreTabMobileProps {
   handleShare: () => void;
   setSettingsTab: (tab: 'general' | 'notifications' | 'appearance') => void;
   setCurrentPage: (page: 'dashboard' | 'api' | 'contact' | 'terms' | 'privacy' | 'about') => void;
-  onlineCount: number;
+  onlineCount: number | null;
   onOpenGuide: () => void;
 }
 
@@ -103,7 +103,7 @@ export const MoreTabMobile: React.FC<MoreTabMobileProps> = ({
 
       <div className="more-install"><AppInstallUninstall /></div>
       <div className="more-footer">
-        <span className="more-online"><Users aria-hidden="true" /><span>{onlineCount.toLocaleString()} متواجد الآن</span></span>
+        {onlineCount !== null && <span className="more-online"><Users aria-hidden="true" /><span>{onlineCount.toLocaleString()} اتصال مباشر الآن</span></span>}
         <small dir="ltr">GreenBox © 2026</small>
       </div>
     </section>

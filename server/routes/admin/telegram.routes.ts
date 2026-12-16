@@ -8,6 +8,7 @@ import {
   getOrInitTelegramManager
 } from '../../services/social.service';
 import { sendCriticalErrorAlert } from '../../services/alert.service';
+import { visitorIp } from '../../services/visitor-details.service';
 
 const router = express.Router();
 // Account authentication is owned by Worker; bot endpoints below remain available in Web.
@@ -194,7 +195,7 @@ router.post('/telegram/test-contact', async (req: express.Request, res: express.
       email: 'test@example.com',
       phone: '0910000000',
       message: 'هذه رسالة تجريبية للتأكد من وصول رسائل اتصل بنا إلى حسابك في تيليجرام بنجاح ✅',
-      ip: (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || '127.0.0.1',
+      ip: visitorIp(req.headers, req.socket.remoteAddress) || '127.0.0.1',
       userAgent: (req.headers['user-agent'] as string) || 'Admin Console',
     });
 

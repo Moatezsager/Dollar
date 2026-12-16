@@ -20,7 +20,10 @@ export function useRatesData(options?: UseRatesDataOptions) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastFetchTime, setLastFetchTime] = useState<Date | null>(null);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
-  const [onlineCount, setOnlineCount] = useState<number>(1);
+  // Live socket connections (tabs included), as reported by the server.
+  // Null until the first report and after a disconnect: showing a made-up
+  // 1 before connecting, or a stale count while offline, is a false reading.
+  const [onlineCount, setOnlineCount] = useState<number | null>(null);
   const [appStatus, setAppStatus] = useState<AppStatus | null>(null);
   const [configTerms, setConfigTerms] = useState<any[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -352,8 +355,9 @@ export function useRatesData(options?: UseRatesDataOptions) {
         });
 
         socket.on('online_count', (data: any) => {
-          setOnlineCount(data.count);
+          if (Number.isInteger(data?.count) && data.count >= 0) setOnlineCount(data.count);
         });
+        socket.on('disconnect', () => setOnlineCount(null));
 
         socket.on('rates_update', (data: any) => {
           const decodedRates = decodeData<Rates>(data?.rates);

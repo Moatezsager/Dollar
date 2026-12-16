@@ -57,7 +57,7 @@ async function main() {
   const { router, cleanupLocalDatabase, LOCAL_RETENTION } = mod.exports;
 
   const app = express();
-  app.set('trust proxy', 1);
+  app.set('trust proxy', 2); // Render ingress + Cloudflare edge
   app.use(express.json());
   app.use('/api', router);
   const server = http.createServer(app);
@@ -78,6 +78,9 @@ async function main() {
     const beforeDnt = installRuns().length;
     await post('/api/track/install', { platform: 'appinstalled_event' }, { 'x-forwarded-for': '8.8.8.3', dnt: '1' });
     assert.equal(installRuns().length, beforeDnt, 'DNT install is not recorded');
+    const beforeBot = installRuns().length;
+    await post('/api/track/install', { platform: 'appinstalled_event' }, { 'x-forwarded-for': '8.8.8.9', 'user-agent': 'Googlebot' });
+    assert.equal(installRuns().length, beforeBot, 'bot install posts are not recorded');
     let limited = 0;
     for (let i = 0; i < 25; i++) {
       res = await post('/api/track/install', { platform: 'appinstalled_event' }, { 'x-forwarded-for': '8.8.8.4' });
@@ -85,14 +88,21 @@ async function main() {
     }
     assert(limited >= 5, 'install writes are rate limited per IP');
 
-    // Telegram visits: one counted visit per address per window, bots and
-    // opt-outs never counted, spoofed direct IP headers ignored.
-    await post('/api/telegram-click', {}, { 'x-forwarded-for': '8.8.8.5', 'cf-connecting-ip': '9.9.9.9' });
-    await post('/api/telegram-click', {}, { 'x-forwarded-for': '8.8.8.5', 'cf-connecting-ip': '9.9.9.8' });
-    assert.equal(counterRuns().length, 1, 'repeat clicks/refreshes count once per window');
-    await post('/api/telegram-click', {}, { 'x-forwarded-for': '8.8.8.6', 'user-agent': 'TelegramBot' });
-    await post('/api/telegram-click', {}, { 'x-forwarded-for': '8.8.8.7', 'sec-gpc': '1' });
-    assert.equal(counterRuns().length, 1, 'bots and GPC are not counted');
+    // Telegram visits: deduped by the real visitor address from the edge
+    // header. Forged XFF entries and rotating edge addresses must not
+    // recount the same visitor, and a different visitor must count.
+    await post('/api/telegram-click', {}, { 'x-forwarded-for': '1.1.1.1, 9.9.9.9, 104.23.160.1', 'cf-connecting-ip': '9.9.9.9' });
+    await post('/api/telegram-click', {}, { 'x-forwarded-for': '2.2.2.2, 9.9.9.9, 104.23.160.2', 'cf-connecting-ip': '9.9.9.9' });
+    assert.equal(counterRuns().length, 1, 'same visitor via another edge/forged XFF counts once');
+    await post('/api/telegram-click', {}, { 'x-forwarded-for': '9.9.9.8, 104.23.160.1', 'cf-connecting-ip': '9.9.9.8' });
+    assert.equal(counterRuns().length, 2, 'different visitor behind the same edge counts');
+    await post('/api/telegram-click', {}, { 'cf-connecting-ip': '8.8.8.6', 'user-agent': 'TelegramBot' });
+    await post('/api/telegram-click', {}, { 'cf-connecting-ip': '8.8.8.7', 'sec-gpc': '1' });
+    assert.equal(counterRuns().length, 2, 'bots and GPC are not counted');
+    // Stored fingerprint is HMAC-keyed, not a reversible plain hash.
+    const crypto = require('node:crypto');
+    const storedHash = state.runs.filter(r => r.sql.includes('INSERT INTO telegram_visits')).at(-1).args[0];
+    assert.notEqual(storedHash, crypto.createHash('sha256').update('9.9.9.8_salt_tg').digest('hex').slice(0, 16));
 
     // Messages: types/lengths validated, no visitor_logs fallback growth.
     res = await post('/api/messages', { email: 'a@b.ly', phone: '091', message: { nested: true } });
@@ -107,6 +117,7 @@ async function main() {
     assert.equal(state.forwarded.at(-1).email, 'a@b.ly', 'fields trimmed before forwarding');
     assert(!state.inserts.some(i => i.table === 'visitor_logs'), 'no unbounded visitor_logs fallback');
     assert(state.inserts.some(i => i.table === 'visitor_messages'));
+    assert.equal(state.forwarded.at(-1).ip, '8.8.8.8', 'message carries the visitor address, not an edge/forged one');
 
     // Local retention covers every growing table; VACUUM only after deletes.
     assert.deepEqual(LOCAL_RETENTION.map(r => [r.table, r.days]),

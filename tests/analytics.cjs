@@ -47,7 +47,20 @@ async function main() {
   assert.equal(summary.summary.totalPageviews, 3);
   assert.equal(summary.summary.totalVisitors, 2);
   assert.equal(summary.summary.sessions, 3);
-  assert.equal(summary.summary.returningVisitors, 1);
+  assert.equal(summary.summary.returningVisitors, 0, 'two sessions on one day is not a returning visitor');
+  assert(summary.definitions.totalVisitors.includes('ليست أشخاصاً'));
+  // Returning means seen on distinct Tripoli days; a second tab/session
+  // on the same day does not qualify. Unknown labels normalize honestly.
+  const chrome = { browser_name: 'Chrome' };
+  const multiDay = summarizeAnalytics([
+    { ...event('2026-10-12T08:00:00Z', 'one', 's1'), browser_name: 'Unknown' },
+    { ...event('2026-10-13T08:00:00Z', 'one', 's2'), ...chrome },
+    { ...event('2026-10-13T09:00:00Z', 'two', 'tab-a'), ...chrome },
+    { ...event('2026-10-13T09:05:00Z', 'two', 'tab-b'), ...chrome }
+  ], 7, now, true);
+  assert.equal(multiDay.summary.returningVisitors, 1);
+  assert.equal(multiDay.summary.sessions, 4);
+  assert.equal(multiDay.browsers['غير معروف'], 1);
   assert.equal(summary.summary.pageviewGrowth, 200);
   assert.deepEqual(summary.trend, [{ date: '2026-10-14', pageviews: 3, visitors: 2 }]);
   assert.deepEqual(summary.pages, { '/': 3 });
@@ -88,6 +101,12 @@ async function main() {
   await send({ ...req, body: { ...req.body, pagePath: '/about' } });
   assert.equal(analyticsWriteHealth.localOnly, 1);
   assert.equal(localWrites.length, 3, 'Remote outage preserves local recording and exposes health warning');
+  remoteFailure = false;
+  await send({ headers: { 'user-agent': 'curl/8.0', host: 'example.com' },
+    body: { visitorId: 'visitor-unknown1', sessionId: 'session-unknown1', pagePath: '/', referrer: 'https://example.com/from-own-site' } });
+  const unknownEvent = writes.at(-1);
+  assert.equal(unknownEvent.device_type, 'Unknown', 'unclassifiable agents are not invented as Desktop');
+  assert.equal(unknownEvent.referrer, '', 'same-site referrer is not a traffic source');
   console.log('PASS: Tripoli dates, distinct visitors/sessions, growth, missing days, pagination, cap, coalesced cache, fallback, ingestion validation, privacy, bots and duplicate suppression.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

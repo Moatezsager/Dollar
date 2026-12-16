@@ -27,6 +27,19 @@ const spamKeywords = ['casino', 'viagra', 'crypto', 'bitcoin', 'investment', 'lo
 // Telegram landing page (or looping the click endpoint) must not inflate
 // the counter or multiply Supabase writes. Bounded, pruned when full.
 const recentTelegramVisits = new Map<string, number>();
+
+// Stored IP fingerprints must not be reversible: a plain SHA-256 of an
+// IPv4 address with a known salt is brute-forced in seconds, turning the
+// "hash" columns back into a visitor IP list. HMAC keyed by a server
+// secret (random per process when none is configured — fingerprints then
+// simply do not compare across restarts, which nothing relies on).
+const ipHashKey = process.env.WORKER_INTERNAL_SECRET || process.env.CRON_SECRET || crypto.randomBytes(32).toString('hex');
+export const telegramIpHash = (ip: string) =>
+  crypto.createHmac('sha256', ipHashKey).update(ip).digest('hex').slice(0, 16);
+
+// Serialize the durable counter update within this process: the fallback
+// read-modify-write lost increments whenever two visits raced.
+let telegramSync: Promise<void> = Promise.resolve();
 export async function trackTelegramVisit(info: { ipHash: string; ua: string; ref: string; isBot: number }) {
   const nowMs = Date.now();
   if ((recentTelegramVisits.get(info.ipHash) || 0) > nowMs) return;
@@ -47,7 +60,8 @@ export async function trackTelegramVisit(info: { ipHash: string; ua: string; ref
     `).run(info.ipHash, info.ua.slice(0, 500), info.ref.slice(0, 500), info.isBot);
   } catch (e) {}
 
-  // 2. Supabase single-row update (id = 0)
+  // 2. Supabase single-row update (id = 0), serialized per process.
+  telegramSync = telegramSync.then(async () => {
   if (supabase && supabaseAnonKey && !supabaseAnonKey.includes("dummy")) {
     try {
       const { error: rpcErr } = await supabase.rpc("increment_telegram_visits", {
@@ -82,6 +96,8 @@ export async function trackTelegramVisit(info: { ipHash: string; ua: string; ref
       console.error("[Supabase] Telegram visit track error:", sbErr.message);
     }
   }
+  });
+  await telegramSync;
 }
 
 router.post("/messages", messageRateLimiter, async (req: express.Request, res: express.Response) => {
@@ -119,7 +135,7 @@ router.post("/messages", messageRateLimiter, async (req: express.Request, res: e
       messageId = info.lastInsertRowid;
     }
 
-    const ip = visitorIp(req.headers['x-forwarded-for'], req.socket.remoteAddress);
+    const ip = visitorIp(req.headers, req.socket.remoteAddress);
     const userAgent = String(req.headers['user-agent'] || '').slice(0, 500);
     const referrer = String(req.headers['referer'] || req.headers['referrer'] || '').slice(0, 500);
     
@@ -179,6 +195,9 @@ router.post('/analytics/track', analyticsCapacity, analyticsPerIP, express.json(
 router.post("/track/install", installLimiter, (req: express.Request, res: express.Response) => {
   try {
     if (trackingOptedOut(req)) return res.json({ success: true });
+    // appinstalled only fires in a real browser; bot/automation user
+    // agents posting here are not installs.
+    if (/bot|crawler|spider|headless|preview/i.test(String(req.headers['user-agent'] || ''))) return res.json({ success: true });
     const rawPlatform = req.body?.platform;
     const platform = typeof rawPlatform === 'string' && /^[a-zA-Z0-9 _-]{1,40}$/.test(rawPlatform)
       ? rawPlatform : 'unknown';
@@ -213,8 +232,8 @@ router.post("/telegram-click", telegramClickLimiter, express.json(), express.tex
     if (!ref) {
       ref = String(req.headers['referer'] || req.headers['referrer'] || '').slice(0, 500);
     }
-    const ip = visitorIp(req.headers['x-forwarded-for'], req.socket?.remoteAddress);
-    const ipHash = crypto.createHash('sha256').update(ip + '_salt_tg').digest('hex').slice(0, 16);
+    const ip = visitorIp(req.headers, req.socket?.remoteAddress);
+    const ipHash = telegramIpHash(ip);
 
     if (!isBot) {
       trackTelegramVisit({ ipHash, ua, ref, isBot });
@@ -232,8 +251,8 @@ export function handleTelegramPageRoute(req: express.Request, res: express.Respo
     const ua = String(req.headers["user-agent"] || "").slice(0, 500);
     const isBot = /bot|crawler|spider|facebookexternalhit|facebookcatalog|meta|twitter|whatsapp|telegram|preview/i.test(ua) ? 1 : 0;
     const ref = String(req.headers["referer"] || req.headers["referrer"] || "").slice(0, 500);
-    const ip = visitorIp(req.headers["x-forwarded-for"], req.socket?.remoteAddress);
-    const ipHash = crypto.createHash("sha256").update(ip + "_salt_tg").digest("hex").slice(0, 16);
+    const ip = visitorIp(req.headers, req.socket?.remoteAddress);
+    const ipHash = telegramIpHash(ip);
 
     const filePath = process.env.NODE_ENV === "production"
       ? path.join(process.cwd(), "dist", "telegram.html")

@@ -3,13 +3,12 @@ import { readWeeklyHarvest } from '../../services/weekly-harvest.service';
 import { renderWeeklyHarvestImage } from '../../services/weekly-harvest-image.service';
 import { applyHarvestEdits, harvestSocialCaption } from '../../../shared/weeklyHarvest';
 import crypto from 'node:crypto';
-import { readAnalytics, tripoliDaySqlRange } from '../../services/analytics.service';
+import { analyticsWindow, readAnalytics, tripoliDaySqlRange } from '../../services/analytics.service';
 import { analyticsWriteHealth } from '../../services/analytics-tracking';
 import { db, supabase, supabaseAnonKey } from '../../db';
 import { appConfig } from '../../config';
 import { rates, serverStartTime } from '../../state';
 import { DeviceLogEntry } from '../../types';
-import { getIO } from '../../socket/socket.service';
 
 // Note: activeClient (GramJS) and whatsappManager are managed by the Worker Server.
 // Note: lastSuccessfulScrape, channelStatusTracker, lastSuccessfulFetchTime are Worker-side metrics.
@@ -35,13 +34,24 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
     if (databaseSnapshot && Date.now() - databaseCheckedAt < 60000) return databaseSnapshot;
     if (databaseRequest) return databaseRequest;
     const started = Date.now();
+    const todayStart = analyticsWindow(1, started).start;
+    // Durable counts live in Supabase. Reading installs/push/messages from
+    // local SQLite alone made every total collapse towards zero after each
+    // Render restart/deploy wiped the ephemeral filesystem, even though
+    // the cloud copy was intact. One cached snapshot serves stats+report.
     databaseRequest = Promise.all([
       supabase.from('parallel_rates').select('*', { count: 'exact', head: true }),
       supabase.from('official_rates').select('*', { count: 'exact', head: true }),
       supabase.from('error_logs').select('*', { count: 'exact', head: true }),
       supabase.from('price_changes_log').select('*', { count: 'exact', head: true }),
-      supabase.from('telegram_visits').select('visits_count, last_entry_at').eq('id', 0).maybeSingle()
-    ]).then(([parallel, official, logs, changes, visits]) => {
+      supabase.from('telegram_visits').select('visits_count, last_entry_at').eq('id', 0).maybeSingle(),
+      supabase.from('installs').select('*', { count: 'exact', head: true }),
+      supabase.from('installs').select('*', { count: 'exact', head: true })
+        .gte('created_at', new Date(todayStart).toISOString()).lt('created_at', new Date(todayStart + 86400000).toISOString()),
+      supabase.from('push_subscriptions').select('*', { count: 'exact', head: true }),
+      supabase.from('visitor_messages').select('*', { count: 'exact', head: true })
+    ]).then(([parallel, official, logs, changes, visits, installs, installsToday, pushSubs, messages]) => {
+      const queryMs = Date.now() - started;
       databaseSnapshot = {
         connected: ![parallel, official, logs, changes].some(result => result.error),
         parallelRatesCount: parallel.error ? null : parallel.count,
@@ -49,12 +59,36 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
         errorLogsCount: logs.error ? null : logs.count,
         priceChangesCount: changes.error ? null : changes.count,
         telegramVisits: visits.data?.visits_count,
-        ping_ms: Date.now() - started
+        installsTotal: installs.error ? null : installs.count,
+        installsToday: installsToday.error ? null : installsToday.count,
+        pushSubscriptionsCount: pushSubs.error ? null : pushSubs.count,
+        visitorMessagesCount: messages.error ? null : messages.count,
+        // Duration of this snapshot's parallel count queries, not a ping.
+        databaseQueryMs: queryMs,
+        ping_ms: queryMs
       };
       databaseCheckedAt = Date.now();
       return databaseSnapshot;
     }).finally(() => { databaseRequest = null; });
     return databaseRequest;
+  };
+
+  // Recorded install events: durable Supabase count when available, local
+  // SQLite only as a labelled fallback. Retention deletes events older
+  // than 365 days, so "total" is the retained window, not all-time, and
+  // uninstalls are unknowable — this is never "currently installed".
+  const readInstalls = (database: any) => {
+    if (typeof database?.installsTotal === 'number' && typeof database?.installsToday === 'number') {
+      return { total: database.installsTotal, today: database.installsToday, source: 'supabase', retentionDays: 365 };
+    }
+    let total = 0, today = 0;
+    try {
+      const range = tripoliDaySqlRange(Date.now());
+      total = (db.prepare('SELECT COUNT(*) as count FROM installs').get() as { count: number })?.count || 0;
+      today = (db.prepare('SELECT COUNT(*) as count FROM installs WHERE created_at >= ? AND created_at < ?')
+        .get(range.from, range.to) as { count: number })?.count || 0;
+    } catch (err) { console.error("Error fetching install stats:", err); }
+    return { total, today, source: 'local-since-restart', retentionDays: 365 };
   };
 
   // Diagnostics
@@ -126,43 +160,34 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
       const minutesSinceLastScrape = lastRateUpdate
         ? Math.max(0, Math.floor((Date.now() - Date.parse(lastRateUpdate)) / 60000)) : null;
       const today = tripoliDaySqlRange(Date.now());
-      
-      let totalInstalls = 0;
-      let installsToday = 0;
-      try {
-        const installsRes = db.prepare('SELECT COUNT(*) as count FROM installs').get() as {count: number};
-        if (installsRes) totalInstalls = installsRes.count;
-        
-        const installsTodayRes = db.prepare('SELECT COUNT(*) as count FROM installs WHERE created_at >= ? AND created_at < ?').get(today.from, today.to) as {count: number};
-        if (installsTodayRes) installsToday = installsTodayRes.count;
-      } catch (err) {
-        console.error("Error fetching install stats:", err);
-      }
-
       let totalTelegramVisits = 0;
       let telegramVisitsToday = 0;
       try {
         const tgRes = db.prepare('SELECT count FROM telegram_counter WHERE id = 1').get() as {count: number} | undefined;
         if (tgRes && typeof tgRes.count === 'number') totalTelegramVisits = tgRes.count;
-
         const tgTodayRes = db.prepare('SELECT COUNT(*) as count FROM telegram_visits WHERE is_bot = 0 AND created_at >= ? AND created_at < ?').get(today.from, today.to) as {count: number} | undefined;
-        if (tgTodayRes && typeof tgTodayRes.count === 'number') {
-          telegramVisitsToday = tgTodayRes.count;
-        }
+        if (tgTodayRes && typeof tgTodayRes.count === 'number') telegramVisitsToday = tgTodayRes.count;
       } catch (err) {
         console.error("Error fetching local telegram stats:", err);
       }
-      
+
       const database = await readDatabaseSnapshot();
       const dbStats = database || {
         parallelRatesCount: null, officialRatesCount: null,
         errorLogsCount: null, priceChangesCount: null
       };
-      if (typeof database?.telegramVisits === 'number') totalTelegramVisits = database.telegramVisits;
+      // Best durable estimate: the cloud counter can lag the local one
+      // when a sync failed, and the local one resets on restart, so the
+      // total is the larger of the two rather than whichever answered.
+      if (typeof database?.telegramVisits === 'number') {
+        totalTelegramVisits = Math.max(totalTelegramVisits, database.telegramVisits);
+      }
 
       const memory = process.memoryUsage();
       res.json({
+        // Live socket connections (tabs/reconnects included), not people.
         onlineUsers: deps.getOnlineUsers(),
+        onlineSockets: deps.getOnlineUsers(),
         lastSuccessfulScrape: lastRateUpdate,
         lastRateUpdate,
         dbConnected: database?.connected ?? null,
@@ -177,13 +202,16 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
           heapUsed: memory.heapUsed,
           heapTotal: memory.heapTotal
         },
-        installs: {
-          total: totalInstalls,
-          today: installsToday
-        },
+        installs: readInstalls(database),
         telegramVisits: {
           total: totalTelegramVisits,
-          today: telegramVisitsToday
+          // No durable per-day source exists (cloud keeps one aggregate
+          // row), so "today" is local rows since this process started and
+          // is labelled as such instead of posing as a full day.
+          today: telegramVisitsToday,
+          todaySource: 'local-since-restart',
+          todaySince: serverStartTime.toISOString(),
+          definition: 'زيارات صفحة التحويل إلى تلغرام، بحد أقصى زيارة واحدة لكل عنوان شبكة كل 5 دقائق، دون الروبوتات المعروفة'
         },
         dbStats: {
           parallelRatesCount: dbStats.parallelRatesCount,
@@ -222,30 +250,28 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
         } catch (e) {}
       }
 
-      if (count === 0) {
+      // Durable total vs local counter: take the larger (either can lag
+      // or reset), never whichever happened to answer first.
+      try {
         const row = db.prepare('SELECT count FROM telegram_counter WHERE id = 1').get() as {count: number} | undefined;
-        if (row && typeof row.count === 'number') count = row.count;
-      }
+        if (row && typeof row.count === 'number') count = Math.max(count, row.count);
+      } catch {}
 
-      let summary = { total_all: count, total_human: count, total_bots: 0 };
       let recent: any[] = [];
-
+      let localWindow = { total_all: 0, total_human: 0, total_bots: 0 };
       try {
         const localSummary = db.prepare(`
-          SELECT 
+          SELECT
             COUNT(*) as total_all,
             SUM(CASE WHEN is_bot = 0 THEN 1 ELSE 0 END) as total_human,
             SUM(CASE WHEN is_bot = 1 THEN 1 ELSE 0 END) as total_bots
           FROM telegram_visits
         `).get() as any;
-
-        if (localSummary && localSummary.total_all > 0) {
-          summary = localSummary;
-          if (count > summary.total_all) {
-            summary.total_all = count;
-            summary.total_human = count;
-          }
-        }
+        if (localSummary) localWindow = {
+          total_all: localSummary.total_all || 0,
+          total_human: localSummary.total_human || 0,
+          total_bots: localSummary.total_bots || 0
+        };
 
         recent = db.prepare(`
           SELECT * FROM telegram_visits 
@@ -254,7 +280,18 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
         `).all();
       } catch (visitErr) {}
 
-      res.json({ success: true, count, last_entry_at: lastEntryAt, record, summary, recent });
+      // Bots are never written to the durable counter, so the only honest
+      // totals are: durable human visits (count) and the local window
+      // breakdown (rows since restart, 90-day local retention). The old
+      // summary mixed both scopes into numbers that did not add up.
+      const summary = {
+        total_human: count,
+        total_bots: localWindow.total_bots,
+        total_all: count + localWindow.total_bots,
+        local_window: { ...localWindow, source: 'local-since-restart', retentionDays: 90 }
+      };
+      res.json({ success: true, count, last_entry_at: lastEntryAt, record, summary, recent,
+        recentSource: 'local-since-restart' });
     } catch (e: any) {
       res.status(500).json({ success: false, error: e.message });
     }
@@ -267,19 +304,6 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
       const minutesSinceLastScrape = lastRateUpdate
         ? Math.max(0, Math.floor((Date.now() - Date.parse(lastRateUpdate)) / 60000)) : null;
       
-      let totalInstalls = 0;
-      let installsToday = 0;
-      try {
-        const installsRes = db.prepare('SELECT COUNT(*) as count FROM installs').get() as {count: number};
-        if (installsRes) totalInstalls = installsRes.count;
-        
-        const today = tripoliDaySqlRange(Date.now());
-        const installsTodayRes = db.prepare('SELECT COUNT(*) as count FROM installs WHERE created_at >= ? AND created_at < ?').get(today.from, today.to) as {count: number};
-        if (installsTodayRes) installsToday = installsTodayRes.count;
-      } catch (err) {
-        console.error("Error fetching install stats:", err);
-      }
-      
       let recentErrors: any[] = [];
       const database = await readDatabaseSnapshot();
       const dbStats = database ? {
@@ -287,6 +311,7 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
         official_rates: database.officialRatesCount,
         error_logs_count: database.errorLogsCount,
         price_changes_count: database.priceChangesCount,
+        database_query_ms: database.databaseQueryMs,
         ping_ms: database.ping_ms
       } : null;
       if (supabase && database?.connected) {
@@ -380,8 +405,12 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
             connected: sqliteConnected,
             file_size_kb: sqliteSizeKb,
             journal_mode: 'WAL',
-            push_subscriptions_count: pushSubsCount,
-            visitor_messages_count: totalMessagesDb
+            // Durable cloud counts when available; local SQLite resets
+            // on every Render restart and understated both readings.
+            push_subscriptions_count: typeof database?.pushSubscriptionsCount === 'number' ? database.pushSubscriptionsCount : pushSubsCount,
+            push_subscriptions_source: typeof database?.pushSubscriptionsCount === 'number' ? 'supabase' : 'local-since-restart',
+            visitor_messages_count: typeof database?.visitorMessagesCount === 'number' ? database.visitorMessagesCount : totalMessagesDb,
+            visitor_messages_source: typeof database?.visitorMessagesCount === 'number' ? 'supabase' : 'local-since-restart'
           },
           supabase: {
             connected: database?.connected ?? null,
@@ -427,13 +456,17 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
           public_api_requests: deps.apiStats.public.totalRequests,
           premium_api_requests: deps.apiStats.premium.totalRequests,
           banned_ips_count: deps.apiStats.bannedIPsCount,
-          active_websocket_connections: getIO()?.engine?.clientsCount || 0,
-          unique_visitors_tracked: deps.getUserLogs().length
+          // Same live-socket reading as stats/online_count, from one
+          // source, instead of a second engine counter that disagreed
+          // during handshakes.
+          active_websocket_connections: deps.getOnlineUsers(),
+          // In-memory device records (cap 200 offline, 24h, lost on
+          // restart) — not unique visitors in any durable sense.
+          unique_visitors_tracked: deps.getUserLogs().length,
+          tracked_device_records: deps.getUserLogs().length,
+          tracked_device_records_scope: 'memory-since-restart'
         },
-        installs: {
-          total: totalInstalls,
-          today: installsToday
-        },
+        installs: readInstalls(database),
         recent_errors: recentErrors
       };
 

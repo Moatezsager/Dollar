@@ -105,8 +105,10 @@ export interface VisitorPageEntry {
 /**
  * One record per validated client deviceId (see tracking/logs contract).
  * Timestamps are ISO strings; the `*At` twins are epoch milliseconds for
- * consumers that parse numbers. Location is IP-based, never GPS:
- * `locationAccuracy` says how precise it honestly is.
+ * consumers that parse numbers. Location is the network's country from
+ * the visitor IP, never GPS and never a city: `locationCity` and
+ * `locationRegion` are retained for contract compatibility and are
+ * always empty; `locationAccuracy` is 'country' on success.
  */
 export interface DeviceLogEntry {
   id: string;

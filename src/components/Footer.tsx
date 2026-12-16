@@ -3,7 +3,7 @@ import { RefreshCw } from "lucide-react";
 import AppInstallUninstall from "./AppInstallUninstall";
 
 interface FooterProps {
-  onlineCount: number;
+  onlineCount: number | null;
   triggerHaptic: (pattern?: number | number[]) => void;
   setCurrentPage: (page: 'dashboard' | 'api' | 'contact' | 'terms' | 'privacy' | 'about') => void;
   addToast: (title: string, message: string, type?: 'info' | 'up' | 'down') => void;
@@ -26,8 +26,9 @@ export const Footer: React.FC<FooterProps> = ({
             <span className="text-xs font-mono tracking-[0.2em] uppercase text-slate-400">Dinar Index Libya</span>
           </div>
           
-          {/* Online Count Badge - Elegant Style */}
-          <div className="flex items-center gap-3 px-4 py-2 rounded-2xl bg-white/[0.03] border border-slate-800/60 shadow-inner">
+          {/* Live connections badge: hidden until the server reports a
+              count, and while disconnected. Sockets/tabs, not people. */}
+          {onlineCount !== null && <div className="flex items-center gap-3 px-4 py-2 rounded-2xl bg-white/[0.03] border border-slate-800/60 shadow-inner">
             <div className="flex items-center gap-2">
               <div className="relative flex h-2 w-2">
                 <div className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-40"></div>
@@ -38,8 +39,8 @@ export const Footer: React.FC<FooterProps> = ({
               </span>
             </div>
             <div className="w-px h-3 bg-white/10"></div>
-            <span className="text-xs font-medium text-slate-500 uppercase tracking-widest">متواجد الآن</span>
-          </div>
+            <span className="text-xs font-medium text-slate-500 uppercase tracking-widest">اتصال مباشر الآن</span>
+          </div>}
         </div>
         
         <div className="flex flex-col items-center gap-2">

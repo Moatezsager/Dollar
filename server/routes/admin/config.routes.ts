@@ -97,7 +97,20 @@ export function createAdminConfigRouter(deps: AdminConfigDeps): express.Router {
       lastActiveAt: epoch(log.last_active),
       timestampAt: epoch(log.timestamp)
     }));
-    res.json({ success: true, logs, capturedAt: new Date().toISOString(), trackingEnabled: appConfig.enableUserTracking });
+    res.json({ success: true, logs, capturedAt: new Date().toISOString(), trackingEnabled: appConfig.enableUserTracking,
+      // Honest scope for every counter in these records: an in-memory
+      // snapshot since process start (offline records capped at 200 and
+      // dropped after 24h), one record per stored browser identity.
+      serverStartTime: serverStartTime.toISOString(),
+      scope: 'memory-since-restart',
+      definitions: {
+        visits: 'جلسات: أول ظهور في هذه الذاكرة أو عودة بعد 30 دقيقة دون اتصال',
+        connections: 'اتصالات Socket شاملة التبويبات وإعادة الاتصال التلقائية',
+        pageViews: 'مشاهدات صفحات بحد أقصى واحدة لكل صفحة كل 30 ثانية',
+        firstVisit: 'أول ظهور في ذاكرة الخادم الحالية، ليس أول زيارة في التاريخ',
+        isOnline: 'يوجد اتصال Socket حي الآن؛ الانقطاع المفاجئ قد يظهر متصلاً حتى مهلة النبض',
+        location: 'دولة الشبكة التقريبية من عنوان IP، ليست مدينة الزائر ولا GPS'
+      } });
   });
 
   router.post('/tracking/toggle', async (req: express.Request, res: express.Response) => {

@@ -16,11 +16,13 @@ export function getUserLogs(): DeviceLogEntry[] {
 }
 
 export function setUserLogs(logs: DeviceLogEntry[]): void {
-  userLogs = logs;
+  // Mutate in place: the socket layer holds this array, and rebinding the
+  // export would leave it writing to an orphaned copy nobody reads.
+  userLogs.splice(0, userLogs.length, ...logs);
 }
 
 export function clearUserLogs(): void {
-  userLogs = [];
+  userLogs.splice(0, userLogs.length);
 }
 
 export const monitorMemory = () => {
@@ -45,8 +47,9 @@ export const monitorMemory = () => {
 export const cleanupUserLogs = () => {
   const twentyFourHoursAgo = Date.now() - (24 * 60 * 60 * 1000);
   const initialCount = userLogs.length;
-  userLogs = userLogs.filter(log => log.isOnline ||
+  const kept = userLogs.filter(log => log.isOnline ||
     new Date(log.last_active || log.timestamp).getTime() > twentyFourHoursAgo);
+  userLogs.splice(0, userLogs.length, ...kept);
   if (userLogs.length !== initialCount) {
     console.log(`[Cleanup] Removed ${initialCount - userLogs.length} old user logs.`);
   }

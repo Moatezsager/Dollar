@@ -119,3 +119,12 @@ body {
   0% { left: -50%; }
   100% { left: 100%; }
 }
+
+/* Light splash when the phone (or a saved choice) is in light mode. */
+:root[data-theme="light"] body,
+:root[data-theme="light"] .splash-container {
+  background-color: #f4f6f3;
+  color: #17262e;
+}
+:root[data-theme="light"] .splash-subtitle { color: #52656f; }
+:root[data-theme="light"] .splash-loader { background-color: rgba(23, 38, 46, 0.12); }

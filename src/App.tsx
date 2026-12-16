@@ -240,12 +240,19 @@ export default function App() {
     };
   }, [isInstalled, triggerHaptic]);
 
-  // Dynamic Theme Color for Mobile Status Bar
+  // Dynamic Theme Color for Mobile Status Bar: both scheme metas follow
+  // the actual theme (offline stays a warning red in either scheme).
   useEffect(() => {
-    const metaThemeColor = document.querySelector('meta[name="theme-color"]');
-    if (metaThemeColor) {
-      metaThemeColor.setAttribute('content', isOffline ? '#f43f5e' : '#050505');
-    }
+    const apply = () => {
+      const light = document.documentElement.dataset.theme === 'light';
+      document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+        meta.setAttribute('content', isOffline ? '#f43f5e' : light ? '#f4f6f3' : '#0b3d2e');
+      });
+    };
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
   }, [isOffline]);
 
   const handleInstall = async () => {

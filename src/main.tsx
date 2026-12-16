@@ -11,9 +11,17 @@ import { initAutoUpdater } from './utils/autoUpdater';
 
 // Restore here too when a cached HTML page lacks the external theme bootstrap.
 const savedTheme = safeStorage.getItem('colorTheme');
-if (savedTheme === 'light' || savedTheme === 'dark') {
-  document.documentElement.dataset.theme = savedTheme;
-}
+document.documentElement.dataset.theme =
+  savedTheme === 'light' || savedTheme === 'dark'
+    ? savedTheme
+    : (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+// Follow later phone-setting changes only while no manual choice is saved.
+window.matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', (event) => {
+  const manual = safeStorage.getItem('colorTheme');
+  if (manual !== 'light' && manual !== 'dark') {
+    document.documentElement.dataset.theme = event.matches ? 'light' : 'dark';
+  }
+});
 
 // Global error handlers
 window.addEventListener('error', (event) => {

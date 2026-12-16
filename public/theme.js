@@ -1,6 +1,10 @@
 try {
-  const theme = localStorage.getItem('colorTheme');
-  if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+  const saved = localStorage.getItem('colorTheme');
+  // A saved manual choice wins; otherwise respect the phone's setting.
+  document.documentElement.dataset.theme =
+    saved === 'light' || saved === 'dark'
+      ? saved
+      : (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
 } catch {
-  // Embedded browsers may deny persistent storage.
+  // Embedded browsers may deny persistent storage; default stays dark.
 }

@@ -67,13 +67,14 @@ registerRoute(
   )
 );
 
-// Cache Google Fonts
+// Cache the self-hosted font after first use (not precached: weak-network
+// first paint must not wait for it, system fallback covers offline gaps).
 registerRoute(
-  /^https:\/\/fonts\.googleapis\.com\/.*/i,
+  ({ url }) => url.origin === self.location.origin && /^\/fonts\/.+\.woff2$/.test(url.pathname),
   new CacheFirst({
-    cacheName: 'google-fonts-cache',
+    cacheName: 'font-cache',
     plugins: [
-      new ExpirationPlugin({ maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 })
+      new ExpirationPlugin({ maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 * 365 })
     ]
   })
 );

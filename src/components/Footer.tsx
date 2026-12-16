@@ -98,7 +98,7 @@ export const Footer: React.FC<FooterProps> = ({
 
         <div className="flex flex-col items-center gap-3 opacity-60 hover:opacity-100 transition-opacity">
           <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-blue-500/20 flex items-center justify-center border border-slate-700/50">
-            <img src="/logo.png" alt="Logo" className="w-6 h-6 rounded-full" />
+            <img src="/icons/icon-192.png" alt="مؤشر الدينار" width="24" height="24" loading="lazy" className="w-6 h-6 rounded-full" />
           </div>
           <span className="text-xs text-slate-500 font-medium">مؤشر الدينار &copy; {new Date().getFullYear()} - جميع الحقوق محفوظة</span>
         </div>

@@ -98,7 +98,7 @@ export const Header: React.FC<HeaderProps> = ({
         >
           {/* Logo */}
           <div className="header-logo w-9 h-9 sm:w-11 sm:h-11 rounded-lg bg-emerald-500/10 p-1 flex items-center justify-center shrink-0">
-            <img src="/logo.png" alt="مؤشر الدينار" className="w-full h-full object-contain rounded-lg" />
+            <img src="/icons/icon-192.png" alt="مؤشر الدينار" width="44" height="44" className="w-full h-full object-contain rounded-lg" />
           </div>
 
           {/* Title & Subtitle */}

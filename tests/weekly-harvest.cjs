@@ -15,7 +15,7 @@ async function main() {
         data: table === 'parallel_rates' && offset === 0 ? Array.from({ length: 500 }, () => ({ rates: { USD: 10 }, recorded_at: '2026-10-10T10:00:00Z' })) : [] }).then(resolve, reject); } }; return q;
   } } };
   const mocks = {
-    db: 'export const supabase=global.__harvest.supabase;', config: 'export const appConfig=global.__harvest.config;', state: 'export const rates={};',
+    db: 'export const supabase=global.__harvest.supabase;', config: 'export const appConfig=global.__harvest.config; export const saveConfigToSupabase=async()=>{};', state: 'export const rates={};',
     'social.service': 'export const getOrInitTelegramManager=()=>global.__harvest.manager; export const broadcastOfficialRates=()=>{}; export const broadcastRateChanges=()=>{}; export const forwardVisitorMessageToTelegram=()=>{};',
     'alert.service': 'export const sendCriticalErrorAlert=()=>{};'
   };
@@ -38,6 +38,14 @@ async function main() {
   assert.equal(report.items.find(i => i.id === 'EGP').change, null);
   assert.equal(report.items.find(i => i.id === 'OFFICIAL_USD'), undefined);
   assert(!report.items.some(i => i.id.startsWith('OFFICIAL_')), 'Official markets are excluded from the entire weekly report');
+  const edited = api.applyHarvestEdits(report, { title: 'حصاد معدّل', edits: [{ id: 'EUR', hidden: true }, { id: 'USD', close: 11, high: 11 }] });
+  assert(!edited.items.some(i => i.id === 'EUR'), 'hidden item leaves the sheet');
+  assert.equal(edited.items.find(i => i.id === 'USD').changePct, 10, 'change recomputed from edited numbers');
+  assert.equal(edited.title, 'حصاد معدّل');
+  assert.throws(() => api.applyHarvestEdits(report, { edits: [{ id: 'NOPE' }] }), /غير معروف/);
+  assert.throws(() => api.applyHarvestEdits(report, { edits: [{ id: 'USD', close: -1 }] }), /غير صالح/);
+  assert.throws(() => api.applyHarvestEdits(report, { edits: [{ id: 'USD', high: 1 }] }), /راجع أرقام/);
+  assert.throws(() => api.applyHarvestEdits(report, { edits: report.items.map(i => ({ id: i.id, hidden: true })) }), /صنفاً واحداً/);
   assert(report.notes.some(note => note.includes('فارق الصكوك عن الكاش تقلّص من 2.00 إلى 1.90')));
   assert(report.notes.some(note => note.includes('نطاق الفترة 10.00 إلى 10.20')));
   assert.equal(report.notes.length, 3, 'Three useful insights avoid repeating the cards and biggest-mover strip');

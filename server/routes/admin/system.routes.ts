@@ -1,5 +1,8 @@
 import express from 'express';
 import { readWeeklyHarvest } from '../../services/weekly-harvest.service';
+import { renderWeeklyHarvestImage } from '../../services/weekly-harvest-image.service';
+import { applyHarvestEdits, harvestSocialCaption } from '../../../shared/weeklyHarvest';
+import crypto from 'node:crypto';
 import { readAnalytics } from '../../services/analytics.service';
 import { analyticsWriteHealth } from '../../services/analytics-tracking';
 import { db, supabase, supabaseAnonKey } from '../../db';
@@ -441,6 +444,31 @@ export function createAdminSystemRouter(deps: AdminSystemDeps): express.Router {
     }
   });
 
+  // Full-design harvest PNG rendered server-side (the canonical 1800px sheet),
+  // from a fresh read plus validated admin draft edits. Bounded cache by
+  // content hash so preview/download/send of the same draft render once.
+  const harvestImages = new Map<string, { expiresAt: number; image: Buffer; caption: string }>();
+  router.post('/weekly-harvest/image', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const report = applyHarvestEdits(await readWeeklyHarvest(), req.body || {});
+      const key = crypto.createHash('sha256').update(JSON.stringify([report.title, report.dateRange, report.notes, report.items])).digest('hex');
+      let cached = harvestImages.get(key);
+      if (!cached || cached.expiresAt < Date.now()) {
+        const image = await renderWeeklyHarvestImage(report);
+        if (image.length > 5 * 1024 * 1024) throw new Error('الصورة أكبر من 5 ميجابايت. قلل الأصناف أو طول النص.');
+        cached = { expiresAt: Date.now() + 10 * 60 * 1000, image, caption: harvestSocialCaption(report) };
+        harvestImages.set(key, cached);
+        while (harvestImages.size > 4) harvestImages.delete(harvestImages.keys().next().value!);
+      }
+      if (res.headersSent || res.destroyed) return;
+      res.json({ success: true, ...report, caption: cached.caption,
+        imageBase64: `data:image/png;base64,${cached.image.toString('base64')}` });
+    } catch (error: any) {
+      if (res.headersSent || res.destroyed) return;
+      res.status(503).json({ success: false, error: error.message || 'تعذر إعداد صورة الحصاد.' });
+    }
+  });
   router.get('/weekly-harvest/data', async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     try {

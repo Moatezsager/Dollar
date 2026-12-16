@@ -120,3 +120,48 @@ export function buildWeeklyHarvest(parallel: Observation[], _official: Observati
     daysObserved: new Set([...observedTimes].map(time => dayFormat.format(new Date(time)))).size,
     overallDirection: harvestDirection(items), biggestMover };
 }
+
+export interface HarvestEdit { id: string; hidden?: boolean; open?: number; close?: number; high?: number; low?: number }
+
+/** Apply admin draft edits (hide/show, corrected numbers, title, notes) to a
+ * freshly read harvest. Unknown ids and invalid numbers are rejected, never
+ * silently kept; change/changePct/notes/mover are recomputed from the result. */
+export function applyHarvestEdits(data: WeeklyHarvestData, input: { title?: unknown; notes?: unknown; edits?: unknown } = {}): WeeklyHarvestData {
+  const title = input.title === undefined ? data.title : input.title;
+  if (typeof title !== 'string' || !title.trim() || title.length > 70) throw new Error('عنوان النشرة غير صالح (حتى 70 حرفاً).');
+  const edits = input.edits === undefined ? [] : input.edits;
+  if (!Array.isArray(edits) || edits.length > 20) throw new Error('تعديلات النشرة غير صالحة.');
+  const byId = new Map<string, HarvestEdit>();
+  for (const edit of edits) {
+    if (!edit || typeof edit !== 'object' || typeof (edit as HarvestEdit).id !== 'string' || byId.has((edit as HarvestEdit).id) ||
+        !data.items.some(item => item.id === (edit as HarvestEdit).id)) throw new Error('تعديل لصنف غير معروف في النشرة.');
+    byId.set((edit as HarvestEdit).id, edit as HarvestEdit);
+  }
+  const items = data.items.filter(item => !byId.get(item.id)?.hidden).map(item => {
+    const edit = byId.get(item.id); if (!edit) return item;
+    const next = { ...item };
+    for (const field of ['open', 'close', 'high', 'low'] as const) {
+      if (edit[field] === undefined) continue;
+      const value = edit[field];
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 10000000) throw new Error(`رقم غير صالح للصنف ${item.name}.`);
+      next[field] = value;
+    }
+    if (next.high < Math.max(next.open, next.close, next.low) || next.low > Math.min(next.open, next.close, next.high))
+      throw new Error(`راجع أرقام ${item.name}: الأعلى لا يقل عن أول وآخر رصد، والأدنى لا يتجاوزهما.`);
+    next.change = next.observations > 1 || next.previousClose !== undefined ? next.close - next.open : null;
+    next.changePct = next.change === null ? null : next.change / next.open * 100;
+    return next;
+  });
+  if (!items.length) throw new Error('أبقِ صنفاً واحداً على الأقل في النشرة.');
+  let notes: string[];
+  if (input.notes === undefined) notes = harvestNotes(items);
+  else {
+    if (!Array.isArray(input.notes) || input.notes.length > 3 || input.notes.some(note => typeof note !== 'string' || note.length > 250))
+      throw new Error('ملاحظات النشرة غير صالحة (حتى 3 أسطر، 250 حرفاً للسطر).');
+    notes = (input.notes as string[]).map(note => note.trim()).filter(Boolean);
+  }
+  const movers = items.filter(item => item.changePct !== null);
+  return { ...data, title: title.trim(), items, notes,
+    overallDirection: harvestDirection(items),
+    biggestMover: movers.reduce<WeeklyItem | null>((best, item) => !best || Math.abs(item.changePct!) > Math.abs(best.changePct!) ? item : best, null) };
+}

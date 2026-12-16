@@ -11,6 +11,7 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { db, supabase, supabaseAnonKey } from '../db';
+import { encodeSecretString, decodeSecretString, encodeConfigSecrets, decodeConfigSecrets } from './secret-store';
 import { appConfig } from '../config';
 import { processWhatsAppMessage } from './scraper.service';
 import { logErrorArabic } from './db.service';
@@ -117,9 +118,9 @@ export async function backupAuthToStorage(): Promise<void> {
       const upsertStmt = db.prepare('INSERT OR REPLACE INTO whatsapp_auth (filename, content, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)');
       db.transaction(() => {
         for (const file of Object.keys(bundle)) {
-          upsertStmt.run(file, bundle[file]);
+          upsertStmt.run(file, encodeSecretString(bundle[file]));
         }
-        db.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run('whatsapp_session_backup', JSON.stringify(bundle));
+        db.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run('whatsapp_session_backup', encodeSecretString(JSON.stringify(bundle)));
       })();
     } catch (dbErr) {}
 
@@ -133,7 +134,7 @@ export async function backupAuthToStorage(): Promise<void> {
       try {
         const { error } = await supabase
           .from('app_config')
-          .upsert({ id: 1, config: appConfig });
+          .upsert({ id: 1, config: encodeConfigSecrets(appConfig) });
         if (error) {
           console.error('[WhatsApp] Failed to save session into Supabase app_config:', error.message);
         } else {
@@ -195,7 +196,7 @@ export async function restoreAuthFromStorage(): Promise<boolean> {
       if (rows && rows.length > 0 && rows.some(r => r.filename === 'creds.json')) {
         console.log(`[WhatsApp] Restoring ${rows.length} session files from SQLite database.`);
         for (const row of rows) {
-          fs.writeFileSync(path.join(AUTH_DIR, row.filename), row.content, 'utf8');
+          fs.writeFileSync(path.join(AUTH_DIR, row.filename), decodeSecretString(row.content), 'utf8');
         }
         cleanupOldPrekeys();
         return true;
@@ -211,8 +212,9 @@ export async function restoreAuthFromStorage(): Promise<boolean> {
           .eq('id', 1)
           .single();
 
-        if (data?.config?.whatsappAuth && data.config.whatsappAuth['creds.json']) {
-          const bundle = data.config.whatsappAuth as Record<string, string>;
+        const decodedAuth = data?.config ? (decodeConfigSecrets(data.config).whatsappAuth as Record<string, string> | undefined) : undefined;
+        if (decodedAuth && decodedAuth['creds.json']) {
+          const bundle = decodedAuth;
           const keys = Object.keys(bundle);
           console.log(`[WhatsApp] Restoring ${keys.length} session auth files from Supabase cloud (local files missing).`);
           for (const key of keys) {
@@ -652,7 +654,7 @@ class WhatsAppManager {
     delete appConfig.whatsappAuth;
     if (supabase && supabaseAnonKey && !supabaseAnonKey.includes('dummy')) {
       try {
-        await supabase.from('app_config').upsert({ id: 1, config: appConfig });
+        await supabase.from('app_config').upsert({ id: 1, config: encodeConfigSecrets(appConfig) });
         console.log('[WhatsApp] Session removed from Supabase cloud.');
       } catch (e) {}
     }

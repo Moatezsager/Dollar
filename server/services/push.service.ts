@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { appConfig } from '../config';
 import { PriceSnapshot, priceChanges, priceDigest, tripoliTime, isQuietTime, DEFAULT_PRICE_THRESHOLD, RATE_PUSH_INTERVAL, RATE_PUSH_BATCH_DELAY, RATE_PUSH_MAX_DAILY, NOTIFICATION_ICON, NOTIFICATION_BADGE } from '../../shared/notifications';
 import { db, supabase, supabaseAnonKey } from '../db';
+import { encodeSecretString, decodeSecretString } from './secret-store';
 
 // VAPID Keys setup
 export let vapidKeys = { publicKey: '', privateKey: '' };
@@ -18,15 +19,15 @@ if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
   const storedKeys = db.prepare('SELECT value FROM server_config WHERE key = ?').get('vapid_keys') as any;
   if (storedKeys) {
     try {
-      vapidKeys = JSON.parse(storedKeys.value);
+      vapidKeys = JSON.parse(decodeSecretString(storedKeys.value));
       console.log('[Push] Using VAPID keys from SQLite (local dev).');
     } catch {
       vapidKeys = webpush.generateVAPIDKeys();
-      db.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run('vapid_keys', JSON.stringify(vapidKeys));
+      db.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run('vapid_keys', encodeSecretString(JSON.stringify(vapidKeys)));
     }
   } else {
     vapidKeys = webpush.generateVAPIDKeys();
-    db.prepare('INSERT INTO server_config (key, value) VALUES (?, ?)').run('vapid_keys', JSON.stringify(vapidKeys));
+    db.prepare('INSERT INTO server_config (key, value) VALUES (?, ?)').run('vapid_keys', encodeSecretString(JSON.stringify(vapidKeys)));
     console.log('[Push] Generated new VAPID keys and saved to SQLite.');
     console.warn('[Push] WARNING: Add VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY to Render env vars to make them permanent!');
     console.warn('[Push] PUBLIC_KEY=' + vapidKeys.publicKey);

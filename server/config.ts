@@ -1,6 +1,7 @@
 import { AppConfig } from './types';
 import { TelegramManager } from '../telegramClient';
 import { db, supabase, supabaseAnonKey } from './db';
+import { encodeConfigSecrets, decodeConfigSecrets } from './services/secret-store';
 
 export let appConfig: AppConfig = {
   channels: ["dollarr_ly", "musheermarket", "lydollar", "suqalmushir"],
@@ -101,16 +102,30 @@ export function setTelegramManager(manager: TelegramManager | null) {
 // حفظ خدمةٍ تعديلَ الخدمة الأخرى المتزامن كما كان يفعل upsert الصف الكامل.
 let lastKnownConfig: Record<string, unknown> | null = null;
 let remoteConfigKnown = false;
+// قيمة مشفرة تعذر فكها (مفتاح غائب/خاطئ): يمنع الحفظ حتى لا تُكتب فوقها نسخة ناقصة.
+let configSecretsUnreadable = false;
 const cloneConfig = (config: object) => JSON.parse(JSON.stringify(config)) as Record<string, unknown>;
 
-function rememberLoadedConfig(source: string) {
-  // نسخة SQLite لا تستبدل خط أساس بعيداً معروفاً؛ تثبّته أول مرة فقط.
-  if (source === 'Supabase' || !lastKnownConfig) lastKnownConfig = cloneConfig(appConfig);
+function rememberLoadedConfig(source: string, rawLoaded?: Record<string, unknown>) {
+  // خط الأساس بصيغة التخزين (أسرار مشفرة) حتى يقارن الحفظ بها دون إعادة تشفير.
+  if (source === 'Supabase' || !lastKnownConfig) {
+    lastKnownConfig = encodeConfigSecrets(appConfig, rawLoaded ?? lastKnownConfig);
+    // الأسرار القديمة النصية تبقى في خط الأساس كما هي مخزنة فعلاً، حتى يرسل
+    // أول حفظ ترقيعاً يشفرها بدل اعتبارها محدثة وهي نصية في القاعدة.
+    if (rawLoaded) for (const key of Object.keys(lastKnownConfig)) {
+      if (key in rawLoaded && typeof rawLoaded[key] === 'string' && !rawLoaded[key].startsWith('enc:v1:')) lastKnownConfig[key] = rawLoaded[key];
+      if (key in rawLoaded && rawLoaded[key] && typeof rawLoaded[key] === 'object') lastKnownConfig[key] = rawLoaded[key];
+    }
+  }
   if (source === 'Supabase') remoteConfigKnown = true;
 }
 
 async function saveConfigRemote(newConfig: AppConfig): Promise<boolean> {
-  const next = cloneConfig(newConfig);
+  if (configSecretsUnreadable) {
+    console.error('[Config] حفظ الإعدادات ممنوع: توجد بيانات اعتماد مشفرة تعذر فكها. تحقق من CREDENTIAL_ENCRYPTION_KEY.');
+    return false;
+  }
+  const next = encodeConfigSecrets(newConfig, lastKnownConfig);
   let patch = next;
   let deleteKeys: string[] = [];
   if (remoteConfigKnown && lastKnownConfig) {
@@ -130,7 +145,7 @@ async function saveConfigRemote(newConfig: AppConfig): Promise<boolean> {
   }
   if (error) {
     console.warn('[Config] دالة patch_app_config غير موجودة في Supabase بعد؛ رجوع مؤقت للكتابة الكاملة. نفّذ supabase_app_config_patch.sql لتفعيل الحفظ الذري.');
-    const { error: upsertError } = await supabase!.from('app_config').upsert({ id: 1, config: newConfig });
+    const { error: upsertError } = await supabase!.from('app_config').upsert({ id: 1, config: next });
     if (upsertError) {
       console.error('Error saving config to Supabase:', upsertError);
       return false;
@@ -142,6 +157,15 @@ async function saveConfigRemote(newConfig: AppConfig): Promise<boolean> {
 }
 
 export function applyLoadedConfig(loadedConfig: AppConfig, source: string) {
+  const rawLoaded = cloneConfig(loadedConfig);
+  try {
+    loadedConfig = decodeConfigSecrets(loadedConfig) as unknown as AppConfig;
+    configSecretsUnreadable = false;
+  } catch {
+    configSecretsUnreadable = true;
+    console.error('[Config] تعذر فك بيانات اعتماد مشفرة في الإعدادات؛ تُحمَّل بقية الإعدادات ويُمنع الحفظ حتى يصح CREDENTIAL_ENCRYPTION_KEY.');
+    for (const key of ['telegramApiHash', 'telegramSessionString', 'telegramBotToken', 'facebookAccessToken', 'whatsappAuth', 'adminPassword']) delete (loadedConfig as any)[key];
+  }
   if (Array.isArray(loadedConfig.terms)) {
     loadedConfig.terms = loadedConfig.terms.flatMap(term => {
       if (!term || typeof term.id !== 'string' || term.id === 'OFFICIAL_USD') return [];
@@ -185,7 +209,7 @@ export function applyLoadedConfig(loadedConfig: AppConfig, source: string) {
   }
 
   updateAppConfig(loadedConfig);
-  rememberLoadedConfig(source);
+  rememberLoadedConfig(source, rawLoaded);
   console.log(`[Config] Config loaded & applied successfully from ${source}`);
 }
 
@@ -216,8 +240,8 @@ export async function loadConfigFromSupabase() {
       
     if (error) {
       if (error.code === 'PGRST116') {
-        const { error: insertError } = await supabase.from('app_config').insert([{ id: 1, config: appConfig }]);
-        if (!insertError) { lastKnownConfig = cloneConfig(appConfig); remoteConfigKnown = true; }
+        const { error: insertError } = await supabase.from('app_config').insert([{ id: 1, config: encodeConfigSecrets(appConfig, lastKnownConfig) }]);
+        if (!insertError) { lastKnownConfig = encodeConfigSecrets(appConfig, lastKnownConfig); remoteConfigKnown = true; }
       } else if (!error.message.includes('relation "app_config" does not exist')) {
         console.error("Error loading config from Supabase:", error);
       }
@@ -228,7 +252,7 @@ export async function loadConfigFromSupabase() {
         db.prepare(`
           INSERT INTO server_config (key, value) VALUES ('app_config', ?)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value
-        `).run(JSON.stringify(appConfig));
+        `).run(JSON.stringify(encodeConfigSecrets(appConfig, lastKnownConfig)));
       } catch (e) {
         console.error("[Storage] Failed to sync Supabase config to SQLite:", e);
       }
@@ -242,11 +266,15 @@ export async function loadConfigFromSupabase() {
 loadConfigFromStorage();
 
 export async function saveConfigToSupabase(newConfig: AppConfig) {
+  if (configSecretsUnreadable) {
+    console.error('[Config] حفظ الإعدادات ممنوع: توجد بيانات اعتماد مشفرة تعذر فكها. تحقق من CREDENTIAL_ENCRYPTION_KEY.');
+    return false;
+  }
   try {
     db.prepare(`
       INSERT INTO server_config (key, value) VALUES ('app_config', ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
-    `).run(JSON.stringify(newConfig));
+    `).run(JSON.stringify(encodeConfigSecrets(newConfig, lastKnownConfig)));
   } catch (e) {
     console.error("[Storage] Failed to save config to SQLite:", e);
   }

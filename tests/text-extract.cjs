@@ -21,6 +21,10 @@ function load(file, dependencies) {
 const config = load('server/config.ts', {
   './db': { db: null, supabase: null, supabaseAnonKey: '' },
   '../telegramClient': {},
+  './services/secret-store': {
+    encodeConfigSecrets: c => structuredClone(c),
+    decodeConfigSecrets: c => structuredClone(c),
+  },
 });
 const helpers = load('server/utils/helpers.ts', {});
 const scraper = load('server/services/scraper.service.ts', {

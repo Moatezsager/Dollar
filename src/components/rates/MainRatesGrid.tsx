@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useId, useMemo, useState } from "react";
+import { lazyRetry } from "../../lib/lazyRetry";
 import {
   Clock,
   ArrowUpRight,
@@ -20,7 +21,7 @@ import { RateCell } from "../RateCell";
 import { formatLibyaDate } from '../../utils/rateHistory';
 import { RateSkeleton } from "../ui/RateSkeleton";
 import { CashChecksSpreadSummary } from './CashChecksSpreadSummary';
-const UsdChartPlot = lazy(() => import('../charts/UsdChartPlot').then(module => ({ default: module.UsdChartPlot })));
+const UsdChartPlot = lazyRetry(() => import('../charts/UsdChartPlot').then(module => ({ default: module.UsdChartPlot })));
 
 const chartClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 

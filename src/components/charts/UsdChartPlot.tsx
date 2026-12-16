@@ -12,8 +12,9 @@ import {
 import { formatLibyaDate } from '../../utils/rateHistory';
 import { PriceChartTooltip } from './PriceChartTooltip';
 import { useI18n } from '../../i18n';
+import { safeFormatDateTime } from '../../i18n/format';
 
-const chartClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const chartClock = { format: (time: number) => safeFormatDateTime('en-GB', time, { dateStyle: undefined, timeStyle: undefined, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) };
 
 interface UsdChartPlotProps {
   data: { time: string; value: number }[];

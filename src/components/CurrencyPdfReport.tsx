@@ -7,6 +7,7 @@ import { jsPDF } from 'jspdf';
 import { buildCurrencyReport, CurrencyReport, CurrencyReportInput } from '../utils/currencyReport';
 import arMain from '../i18n/locales/ar/main';
 import arLegal from '../i18n/locales/ar/legal';
+import { safeFormatDateTime, safeFormatNumber } from '../i18n/format';
 import './currency-pdf-report.css';
 
 const site = 'https://dollar-price-qp14.onrender.com/';
@@ -65,9 +66,9 @@ const itemName = (id: string, fallback?: string) => {
   return active.dict[`item.${id}`] ?? arDict[`item.${id}`] ?? fallback ?? id.replace(/_/g, ' ');
 };
 const fmtNumber = (value: number, options?: Intl.NumberFormatOptions) =>
-  new Intl.NumberFormat(active.locale, options).format(value);
+  safeFormatNumber(active.locale, value, options);
 const fmtDate = (value: Date, options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat(active.locale, { timeZone: 'Africa/Tripoli', ...options }).format(value);
+  safeFormatDateTime(active.locale, value, options);
 
 const stamp = (time: string | null | undefined, withTime = false) => time
   ? fmtDate(new Date(time), withTime
@@ -207,6 +208,6 @@ export async function createCurrencyPdf(input: CurrencyReportInput, signal: Abor
 }
 
 function libyaFileDate(time: string) {
-  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', day: '2-digit', month: '2-digit', year: 'numeric' })
-    .format(new Date(time)).split('/').reverse().join('-');
+  return safeFormatDateTime('en-GB', time, { dateStyle: undefined, timeStyle: undefined, day: '2-digit', month: '2-digit', year: 'numeric' })
+    .split('/').reverse().join('-');
 }

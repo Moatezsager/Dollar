@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useId, useMemo, useState } from "react";
+import { safeFormatDateTime } from '../../i18n/format';
 import { lazyRetry } from "../../lib/lazyRetry";
 import {
   Clock,
@@ -22,7 +23,7 @@ import { CashChecksSpreadSummary } from './CashChecksSpreadSummary';
 import { useI18n } from '../../i18n';
 const UsdChartPlot = lazyRetry(() => import('../charts/UsdChartPlot').then(module => ({ default: module.UsdChartPlot })));
 
-const chartClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const chartClock = { format: (time: number) => safeFormatDateTime('en-GB', time, { dateStyle: undefined, timeStyle: undefined, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) };
 
 interface MainRatesGridProps {
   activeTab: string;

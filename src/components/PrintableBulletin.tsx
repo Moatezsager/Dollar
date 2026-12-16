@@ -21,7 +21,7 @@ const isPrice = (value: unknown): value is number => typeof value === 'number' &
 export const PrintableBulletin = forwardRef<HTMLDivElement, PrintableBulletinProps>(({
   rates, configTerms, staleCurrencies, officialCurrencyList, selectedCurrencies, selectedOfficialCurrencies,
 }, ref) => {
-  const { dir, locale, t, itemName, formatNumber } = useI18n();
+  const { dir, t, itemName, formatNumber, formatDateTime } = useI18n();
   const parallel = configTerms.filter(c => c.id !== 'OFFICIAL_USD' && selectedCurrencies.includes(c.id) &&
     !staleCurrencies.has(c.id) && isPrice(rates?.parallel[c.id]));
   const official = officialCurrencyList.filter(c => selectedOfficialCurrencies.includes(c.code) && isPrice(rates?.official[c.code]));
@@ -33,11 +33,10 @@ export const PrintableBulletin = forwardRef<HTMLDivElement, PrintableBulletinPro
     { id: 'official', title: t('legal.bulletin.officialTitle'), unit: t('legal.bulletin.officialUnit'), official: true,
       items: official.map(c => ({ ...c, name: itemName(c.code, c.name) })) },
   ];
-  const dateFormatter = new Intl.DateTimeFormat(locale, {
-    timeZone: 'Africa/Tripoli', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-  });
   const updated = rates?.lastUpdated ? new Date(rates.lastUpdated) : null;
-  const updatedLabel = updated && Number.isFinite(updated.getTime()) ? dateFormatter.format(updated) : t('legal.bulletin.updatedUnavailable');
+  const updatedLabel = updated && Number.isFinite(updated.getTime())
+    ? formatDateTime(updated, { dateStyle: undefined, timeStyle: undefined, year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : t('legal.bulletin.updatedUnavailable');
 
   return (
     <div id="pdf-report-container" ref={ref} className="pdf-bulletin" dir={dir}>
@@ -84,7 +83,7 @@ export const PrintableBulletin = forwardRef<HTMLDivElement, PrintableBulletinPro
       <header className="pdf-bulletin-header">
         <div className="pdf-bulletin-brand"><img src="/logo.png" alt="" /><div><h1>{t('legal.bulletin.brand')}</h1><p>{t('legal.bulletin.subtitle')}</p></div></div>
         <div className="pdf-bulletin-meta">
-          <div>{t('legal.bulletin.preparedAt')} <strong>{dateFormatter.format(new Date())}</strong></div>
+          <div>{t('legal.bulletin.preparedAt')} <strong>{formatDateTime(new Date(), { dateStyle: undefined, timeStyle: undefined, year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</strong></div>
           <div>{t('legal.bulletin.dataUpdated')} <strong>{updatedLabel}</strong></div>
           <div>{t('legal.bulletin.metaNote')}</div>
         </div>

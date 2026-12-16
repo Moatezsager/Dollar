@@ -1,5 +1,6 @@
 import { HistoryPoint, Rates } from '../types/rates';
 import { libyaDayKey, mergeHistoryPoints } from './rateHistory';
+import { safeFormatNumber } from '../i18n/format';
 
 export type SpreadRange = 1 | 7 | 30;
 export type SpreadMetric = 'gap' | 'premium' | 'prices';
@@ -28,9 +29,9 @@ export interface SpreadBin {
 
 export function spreadNumber(value: number, signed = false) {
   const cleaned = Math.abs(value) < EPSILON ? 0 : value;
-  return `${signed && cleaned > 0 ? '+' : ''}${new Intl.NumberFormat('en-GB', {
+  return `${signed && cleaned > 0 ? '+' : ''}${safeFormatNumber('en-GB', cleaned, {
     minimumFractionDigits: 2, maximumFractionDigits: 4,
-  }).format(cleaned)}`;
+  })}`;
 }
 
 export function getSpreadHistory(history: HistoryPoint[], now = Date.now()): SpreadPoint[] {

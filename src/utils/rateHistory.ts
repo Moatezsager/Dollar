@@ -1,16 +1,38 @@
 import { HistoryPoint } from '../types/rates';
 
-const libyaDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', year: 'numeric', month: '2-digit', day: '2-digit' });
+// Fixed valid options only (no style/component mix, no undefined values),
+// constructed lazily inside try so an exotic engine can never crash module load.
+let libyaDate: Intl.DateTimeFormat | null = null;
+function getLibyaDate(): Intl.DateTimeFormat | null {
+  try {
+    libyaDate ??= new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', year: 'numeric', month: '2-digit', day: '2-digit' });
+  } catch { libyaDate = null; }
+  return libyaDate;
+}
+function tripoliParts(date: Date) {
+  const fmt = getLibyaDate();
+  if (fmt) {
+    try {
+      const parts = Object.fromEntries(fmt.formatToParts(date).map(part => [part.type, part.value]));
+      if (parts.year && parts.month && parts.day) return parts;
+    } catch { /* fall through to fixed-offset math */ }
+  }
+  const shifted = new Date(date.getTime() + 2 * 3600000); // Africa/Tripoli is UTC+2, no DST.
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return { year: String(shifted.getUTCFullYear()), month: pad(shifted.getUTCMonth() + 1), day: pad(shifted.getUTCDate()) };
+}
 
 export function formatLibyaDate(value: string | number) {
   const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? libyaDate.format(date) : 'غير متاح';
+  if (!Number.isFinite(date.getTime())) return 'غير متاح';
+  const parts = tripoliParts(date);
+  return `${parts.day}/${parts.month}/${parts.year}`;
 }
 
 export function libyaDayKey(value: string | number) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return '';
-  const parts = Object.fromEntries(libyaDate.formatToParts(date).map(part => [part.type, part.value]));
+  const parts = tripoliParts(date);
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 

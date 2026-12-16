@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Check, Globe } from 'lucide-react';
 import { safeStorage } from '../utils/storage';
+import { safeFormatDateTime, safeFormatNumber, safeRelativeTime } from './format';
 import arMain from './locales/ar/main';
 import arSecondary from './locales/ar/secondary';
 import arLegal from './locales/ar/legal';
@@ -102,19 +103,17 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<I18nValue>(() => ({
     lang, dir, locale, setLang, t,
     itemName: (id, fallback) => dict[`item.${id}`] ?? arDict[`item.${id}`] ?? fallback ?? id.replace(/_/g, ' '),
-    formatNumber: (v, options) => new Intl.NumberFormat(locale, options).format(v),
-    formatDateTime: (v, options) => new Intl.DateTimeFormat(locale, {
-      timeZone: 'Africa/Tripoli', dateStyle: 'medium', timeStyle: 'short', ...options,
-    }).format(new Date(v)),
+    formatNumber: (v, options) => safeFormatNumber(locale, v, options),
+    formatDateTime: (v, options) => safeFormatDateTime(locale, v, options),
     relativeTime: (v) => {
       if (!v || !Number.isFinite(Date.parse(v))) return t('common.unavailable');
       const diffSec = Math.round((Date.parse(v) - Date.now()) / 1000);
       const abs = Math.abs(diffSec);
-      const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' });
       if (abs < 45) return t('common.justNow');
-      if (abs < 3600) return rtf.format(Math.round(diffSec / 60), 'minute');
-      if (abs < 86400) return rtf.format(Math.round(diffSec / 3600), 'hour');
-      return rtf.format(Math.round(diffSec / 86400), 'day');
+      const rel = abs < 3600 ? safeRelativeTime(locale, Math.round(diffSec / 60), 'minute')
+        : abs < 86400 ? safeRelativeTime(locale, Math.round(diffSec / 3600), 'hour')
+        : safeRelativeTime(locale, Math.round(diffSec / 86400), 'day');
+      return rel || t('common.unavailable');
     },
   }), [lang, dir, locale, setLang, t, dict]);
 

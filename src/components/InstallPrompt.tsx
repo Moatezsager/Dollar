@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Download, X, Share, PlusSquare } from 'lucide-react';
+import { X, Share, PlusSquare, BellRing } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { safeStorage } from '../utils/storage';
 
@@ -40,13 +40,15 @@ export default function InstallPrompt() {
     const dismissed = safeStorage.getItem('installPromptDismissed');
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as any).standalone === true;
-    if (isStandalone || (dismissed && Date.now() - parseInt(dismissed, 10) < 7 * 24 * 60 * 60 * 1000)) {
-      return () => window.removeEventListener('appinstalled', handleAppInstalled);
-    }
-
-    // Detect iOS
+    // Detect iOS (incl. iPadOS reporting as MacIntel)
     const isIosDevice = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    // iOS guidance shows once ever: closing it (or the older duplicate
+    // prompt) means never nagging again. Android keeps a 7-day snooze.
+    const iosSeen = isIosDevice && (dismissed || safeStorage.getItem('iosPromptDismissed'));
+    if (isStandalone || iosSeen || (!isIosDevice && dismissed && Date.now() - parseInt(dismissed, 10) < 7 * 24 * 60 * 60 * 1000)) {
+      return () => window.removeEventListener('appinstalled', handleAppInstalled);
+    }
     if (isIosDevice) {
       setIsIOS(true);
       promptTimer = window.setTimeout(() => setShowPrompt(true), 3000);
@@ -93,6 +95,7 @@ export default function InstallPrompt() {
     setShowPrompt(false);
     setShowIOSInstructions(false);
     safeStorage.setItem('installPromptDismissed', Date.now().toString());
+    safeStorage.setItem('iosPromptDismissed', 'true');
   };
 
   if (!showPrompt) return null;
@@ -116,7 +119,7 @@ export default function InstallPrompt() {
               >
                 <div className="flex items-center justify-between">
                   <h3 className="text-white font-bold text-sm">كيفية التثبيت على الآيفون</h3>
-                  <button onClick={handleDismiss} className="p-1 text-white/50 hover:text-white rounded-full">
+                  <button onClick={handleDismiss} className="p-2.5 -m-1 text-white/50 hover:text-white rounded-full" aria-label="إغلاق">
                     <X className="w-5 h-5" />
                   </button>
                 </div>
@@ -132,13 +135,17 @@ export default function InstallPrompt() {
                   </div>
                   <p>2. اختر <strong>إضافة إلى الشاشة الرئيسية</strong></p>
                 </div>
+                <div className="flex items-center gap-3 text-sm text-zinc-300 bg-white/5 p-3 rounded-xl border border-white/5">
+                  <div className="bg-amber-500/20 p-2 rounded-lg text-amber-400">
+                    <BellRing className="w-5 h-5" />
+                  </div>
+                  <p>3. افتحه من الأيقونة الجديدة، ومن الإعدادات فعّل إشعارات الأسعار إن أردت</p>
+                </div>
               </motion.div>
             ) : (
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 flex items-center justify-center flex-shrink-0 shadow-[0_0_20px_rgba(52,211,153,0.3)] border border-emerald-400/20">
-                    <Download className="w-6 h-6 text-white" />
-                  </div>
+                  <img src="/icons/icon-192.png" alt="" className="w-12 h-12 rounded-xl flex-shrink-0 border border-white/10" />
                   <div className="text-right">
                     <h3 className="text-white font-bold text-sm sm:text-base">تثبيت التطبيق</h3>
                     <p className="text-zinc-400 text-xs sm:text-sm">للوصول السريع وتجربة أفضل</p>

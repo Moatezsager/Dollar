@@ -83,9 +83,11 @@ registerRoute(
   ({ url }) => url.origin === self.location.origin && url.pathname === '/api/rates' && !url.search,
   new NetworkFirst({
     cacheName: 'rates-cache',
-    networkTimeoutSeconds: 10,
+    networkTimeoutSeconds: 4,
     plugins: [
-      new ExpirationPlugin({ maxEntries: 5, maxAgeSeconds: 300 })
+      // Keep the last rates for a week so offline opens still show them
+      // (the banner dates them); NetworkFirst still prefers fresh data.
+      new ExpirationPlugin({ maxEntries: 5, maxAgeSeconds: 60 * 60 * 24 * 7 })
     ]
   })
 );

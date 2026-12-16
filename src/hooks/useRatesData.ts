@@ -194,9 +194,16 @@ export function useRatesData(options?: UseRatesDataOptions) {
       if (forceRefresh) {
         await fetchConfig();
       }
+      // Light mode for weak networks / data saver: prices first, the heavy
+      // history payload waits for a manual refresh or a better connection.
+      const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+      const lightMode = !forceRefresh && !!connection &&
+        (connection.saveData === true || connection.effectiveType === 'slow-2g' || connection.effectiveType === '2g');
       const [ratesResult, historyResult] = await Promise.allSettled([
         fetch(forceRefresh ? "/api/rates?refresh=true" : "/api/rates", { cache: 'no-store', signal: AbortSignal.timeout(30000) }),
-        fetch("/api/history", { cache: 'no-store', signal: AbortSignal.timeout(30000) }),
+        lightMode
+          ? Promise.reject(new Error('history deferred on weak network'))
+          : fetch("/api/history", { cache: 'no-store', signal: AbortSignal.timeout(30000) }),
       ]);
       
       const historyRes = historyResult.status === 'fulfilled' ? historyResult.value : null;

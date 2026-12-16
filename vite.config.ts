@@ -33,8 +33,8 @@ export default defineConfig(({mode}) => {
           name: 'مؤشر الدينار | أسعار العملات في ليبيا',
           short_name: 'مؤشر الدينار',
           description: 'متابعة أسعار العملات والذهب في ليبيا لحظة بلحظة من السوق الموازي والمصرف المركزي',
-          theme_color: '#091121',
-          background_color: '#091121',
+          theme_color: '#0b3d2e',
+          background_color: '#0b3d2e',
           display: 'standalone',
           display_override: ['window-controls-overlay', 'standalone', 'minimal-ui'],
           // Let installed desktop/tablet windows rotate naturally.
@@ -46,10 +46,16 @@ export default defineConfig(({mode}) => {
           id: '/',
           categories: ['finance', 'business', 'utilities'],
           icons: [
-            { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-            { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
-            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+            ...[72, 96, 128, 144, 152, 167, 180, 192, 384, 512].map(size => ({
+              src: `/icons/icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any',
+            })),
+            { src: '/icons/maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+            { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+          ],
+          shortcuts: [
+            { name: 'سعر الدولار', short_name: 'الدولار', url: '/?tab=main', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
+            { name: 'أسعار الذهب', short_name: 'الذهب', url: '/?tab=gold', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
+            { name: 'محول العملات', short_name: 'المحول', url: '/?tab=converter', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] }
           ]
         },
         injectManifest: {

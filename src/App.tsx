@@ -9,7 +9,6 @@ import type { TourSection } from "./components/ui/AppTour";
 const AppTour = lazyRetry(() => import("./components/ui/AppTour").then(module => ({ default: module.AppTour })));
 import { FloatingSocialButtons } from "./components/ui/FloatingSocialButtons";
 import { OfflineBanner } from "./components/ui/OfflineBanner";
-import { IOSInstallPrompt } from "./components/ui/IOSInstallPrompt";
 import { PostInstallNotification } from "./components/ui/PostInstallNotification";
 import { AppToasts } from "./components/ui/AppToasts";
 import { PullToRefreshIndicator } from "./components/ui/PullToRefreshIndicator";
@@ -59,7 +58,11 @@ export default function App() {
   // Navigation & Page State
   const [currentPage, setCurrentPage] = useState<'dashboard' | 'api' | 'contact' | 'terms' | 'privacy' | 'about'>('dashboard');
   useVisitorAnalytics(currentPage);
-  const [activeTab, setActiveTab] = useState<'main' | 'gold' | 'charts' | 'converter' | 'more'>('main');
+  const [activeTab, setActiveTab] = useState<'main' | 'gold' | 'charts' | 'converter' | 'more'>(() => {
+    // PWA home-screen shortcuts land on /?tab=gold|converter|main.
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    return tab === 'gold' || tab === 'charts' || tab === 'converter' || tab === 'more' ? tab : 'main';
+  });
 
   // App Settings Hook
   const {
@@ -104,7 +107,6 @@ export default function App() {
   const { isInstalled, promptInstall } = usePWA();
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [showInstallBanner, setShowInstallBanner] = useState(false);
-  const [showIOSPrompt, setShowIOSPrompt] = useState(false);
   const [showPostInstall, setShowPostInstall] = useState(false);
 
   // Selected Rate for Detailed Modal
@@ -220,13 +222,8 @@ export default function App() {
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
 
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    const iosPromptDismissed = safeStorage.getItem('iosPromptDismissed');
-    const isIOSDevice = /iphone|ipad|ipod/.test(userAgent);
-
-    if (isIOSDevice && !iosPromptDismissed && !window.matchMedia('(display-mode: standalone)').matches && !(window.navigator as any).standalone) {
-      setTimeout(() => setShowIOSPrompt(true), 3000);
-    }
+    // iOS install guidance lives in InstallPrompt only; a second prompt
+    // here used to stack two banners on iPhone at the same time.
 
     const handleAppInstalled = () => {
       setDeferredPrompt(null);
@@ -346,7 +343,7 @@ export default function App() {
     }
   };
 
-  const isInstallPromptVisible = showInstallBanner || showIOSPrompt;
+  const isInstallPromptVisible = showInstallBanner;
 
   return (
     <ErrorBoundary>
@@ -398,14 +395,7 @@ export default function App() {
           <FloatingSocialButtons isInstallPromptVisible={isInstallPromptVisible} />
 
           {/* Offline & Stale Data Warnings */}
-          <OfflineBanner isOffline={isOffline} appStatus={appStatus} />
-
-          {/* iOS Install Prompt */}
-          <IOSInstallPrompt
-            showIOSPrompt={showIOSPrompt}
-            setShowIOSPrompt={setShowIOSPrompt}
-            triggerHaptic={triggerHaptic}
-          />
+          <OfflineBanner isOffline={isOffline} appStatus={appStatus} lastUpdated={rates?.lastUpdated} />
 
           {/* Post-Install Welcome */}
           {showPostInstall && (

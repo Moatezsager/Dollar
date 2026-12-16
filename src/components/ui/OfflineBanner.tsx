@@ -6,9 +6,20 @@ import { AppStatus } from "../../types/rates";
 interface OfflineBannerProps {
   isOffline: boolean;
   appStatus: AppStatus | null;
+  lastUpdated?: string;
 }
 
-export const OfflineBanner: React.FC<OfflineBannerProps> = ({ isOffline, appStatus }) => {
+const savedLabel = (iso?: string) => {
+  const time = Date.parse(iso || '');
+  if (!Number.isFinite(time)) return null;
+  return new Intl.DateTimeFormat('ar-LY', {
+    timeZone: 'Africa/Tripoli', day: 'numeric', month: 'long',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(time);
+};
+
+export const OfflineBanner: React.FC<OfflineBannerProps> = ({ isOffline, appStatus, lastUpdated }) => {
+  const saved = savedLabel(lastUpdated);
   return (
     <>
       {/* Offline & Stale Data Warning - Top Banner */}
@@ -36,7 +47,9 @@ export const OfflineBanner: React.FC<OfflineBannerProps> = ({ isOffline, appStat
                   </span>
                   <p className="text-xs opacity-90 font-medium leading-tight">
                     {isOffline ? (
-                      "يرجى التحقق من اتصال الإنترنت للحصول على آخر التحديثات اللحظية."
+                      saved
+                        ? `تعرض الآن آخر أسعار محفوظة على جهازك بتاريخ ${saved} بتوقيت ليبيا، وستتحدث فور عودة الاتصال.`
+                        : "يرجى التحقق من اتصال الإنترنت للحصول على آخر التحديثات اللحظية."
                     ) : (
                       appStatus?.minutesSinceLastChange && appStatus.minutesSinceLastChange > 60 ? (
                         `آخر تغيير في الأسعار كان منذ ${Math.floor(appStatus.minutesSinceLastChange / 60)} ساعة. قد تختلف الأسعار الحالية.`
@@ -61,20 +74,6 @@ export const OfflineBanner: React.FC<OfflineBannerProps> = ({ isOffline, appStat
         )}
       </AnimatePresence>
 
-      {/* Floating Offline Pill Indicator */}
-      <AnimatePresence>
-        {isOffline && (
-          <motion.div
-            initial={{ opacity: 0, y: 50 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 50 }}
-            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[100] bg-rose-500 text-white px-4 py-2 rounded-full shadow-lg flex items-center gap-2 text-xs font-bold whitespace-nowrap"
-          >
-            <WifiOff className="w-4 h-4" />
-            أنت الآن غير متصل بالإنترنت
-          </motion.div>
-        )}
-      </AnimatePresence>
     </>
   );
 };

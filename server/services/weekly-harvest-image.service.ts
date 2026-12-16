@@ -33,7 +33,7 @@ export async function renderWeeklyHarvestImage(data: WeeklyHarvestData): Promise
   const line = (y: number, color = LINE) => shapes.push(`<path d="M72 ${y}H828" stroke="${color}" stroke-width="1.5"/>`);
   // Pango shapes Arabic with the bundled font; host fonts and remote requests cannot change the exported image.
   const text = async (value: string, x: number, y: number, width: number, size = 14, color = INK, bold = false, align: 'left' | 'right' | 'centre' = 'right', maxHeight = 64) => {
-    const ordered = value.replace(/(?:[↑↓]\s*)?[+−-]?\d[\d,.]*%|@[A-Za-z0-9_]+|t\.me\/[A-Za-z0-9_]+/g, match => `\u2066${match}\u2069`);
+    const ordered = value.replace(/(?:[↑↓]\s*)?[+−-]?\d[\d,.]*%|@[A-Za-z0-9_]+|(?:t\.me|facebook\.com)\/[A-Za-z0-9_.]+/g, match => `\u2066${match}\u2069`);
     const rendered = await sharp({ text: { text: `<span foreground="${color}" weight="${bold ? 'bold' : 'normal'}">${xml(ordered)}</span>`,
       font: `Cairo ${size * 2}`, fontfile, rgba: true, width: Math.round(width * 2), align, wrap: 'word', spacing: 4 } }).png().toBuffer({ resolveWithObject: true });
     if (rendered.info.height > maxHeight * 2) throw new Error('نص الحصاد أطول من مساحة الصورة؛ يلزم اختصاره قبل النشر.');
@@ -109,9 +109,9 @@ export async function renderWeeklyHarvestImage(data: WeeklyHarvestData): Promise
   y += 52;
   line(y);
   shapes.push(`<g transform="translate(796 ${y + 18})">${renderToStaticMarkup(createElement(Facebook, { size: 22, color: INK }))}</g>`);
-  await text('مؤشر الدينار', 612, y + 16, 172, 14, INK, true);
+  await text('facebook.com/libyaindex', 572, y + 16, 212, 13, INK, true);
   shapes.push(`<g transform="translate(72 ${y + 18})">${renderToStaticMarkup(createElement(Send, { size: 22, color: INK }))}</g>`);
-  await text('t.me/lydollar', 104, y + 18, 190, 14, INK, false, 'left');
+  await text('@libya_index_dollar', 104, y + 18, 200, 13, INK, false, 'left');
   await text('أسعار السوق الموازي — طرابلس', 322, y + 18, 256, 13, MUTED, false, 'centre');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${height * 2}" viewBox="0 0 900 ${height}"><rect width="900" height="${height}" fill="#f7f8f5"/>${shapes.join('')}</svg>`;
   return sharp(Buffer.from(svg)).composite(overlays).png({ compressionLevel: 9, effort: 5 }).toBuffer();

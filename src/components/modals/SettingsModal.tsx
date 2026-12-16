@@ -7,6 +7,7 @@ import { safeStorage } from "../../utils/storage";
 import { purgeAllCachesAndReload } from "../../utils/autoUpdater";
 import { useDialogAccessibility } from "../../hooks/useDialogAccessibility";
 import { ThemeToggle } from "../ui/ThemeToggle";
+import { LanguageSwitcher, useI18n } from "../../i18n";
 
 interface SettingsModalProps {
   showSettingsModal: boolean;
@@ -44,12 +45,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   compactMode, setCompactMode, animationsEnabled, setAnimationsEnabled,
   fontSizePreference, setFontSizePreference, triggerHaptic, addToast,
 }) => {
+  const { t, dir, formatNumber } = useI18n();
   const dialogRef = useDialogAccessibility(showSettingsModal, () => setShowSettingsModal(false));
   const support = pushSupport();
   const tabs = [
-    { id: 'general', label: 'عام', icon: Settings2 },
-    { id: 'notifications', label: 'التنبيهات', icon: Bell },
-    { id: 'appearance', label: 'المظهر', icon: Palette },
+    { id: 'general', label: t('secondary.settings.general'), icon: Settings2 },
+    { id: 'notifications', label: t('secondary.common.notifications'), icon: Bell },
+    { id: 'appearance', label: t('secondary.settings.appearance'), icon: Palette },
   ] as const;
 
   return (
@@ -61,20 +63,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <motion.div
             initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}
             ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title"
-            tabIndex={-1} className="settings-dialog" dir="rtl"
+            tabIndex={-1} className="settings-dialog" dir={dir}
           >
             <div className="settings-header">
-              <div><h2 id="settings-dialog-title">الإعدادات</h2><p>تفضيلات هذا الجهاز</p></div>
-              <button aria-label="إغلاق الإعدادات" onClick={() => setShowSettingsModal(false)} className="settings-close">
+              <div><h2 id="settings-dialog-title">{t('secondary.common.settings')}</h2><p>{t('secondary.settings.subtitle')}</p></div>
+              <button aria-label={t('secondary.settings.close')} onClick={() => setShowSettingsModal(false)} className="settings-close">
                 <X size={20} aria-hidden="true" />
               </button>
             </div>
 
-            <div role="tablist" aria-label="أقسام الإعدادات" className="settings-tabs"
+            <div role="tablist" aria-label={t('secondary.settings.sections')} className="settings-tabs"
               onKeyDown={event => {
                 const index = tabs.findIndex(tab => tab.id === settingsTab);
-                const next = event.key === 'ArrowLeft' ? (index + 1) % tabs.length :
-                  event.key === 'ArrowRight' ? (index + tabs.length - 1) % tabs.length :
+                const forward = dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+                const next = event.key === forward ? (index + 1) % tabs.length :
+                  event.key === (dir === 'rtl' ? 'ArrowRight' : 'ArrowLeft') ? (index + tabs.length - 1) % tabs.length :
                   event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
                 if (next < 0) return;
                 event.preventDefault();
@@ -96,17 +99,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {settingsTab === 'general' && (
                 <>
                   <div className="settings-row">
+                    <div className="settings-copy"><h3>{t('secondary.settings.language')}</h3><p>{t('secondary.settings.languageSub')}</p></div>
+                    <LanguageSwitcher />
+                  </div>
+                  <div className="settings-row">
                     <Volume2 className="settings-row-icon" aria-hidden="true" />
-                    <div className="settings-copy"><h3>المؤثرات الصوتية</h3><p>صوت عند تغيّر الأسعار أثناء فتح الموقع</p></div>
-                    <button role="switch" aria-label="المؤثرات الصوتية" aria-checked={soundEnabled} className="settings-switch"
+                    <div className="settings-copy"><h3>{t('secondary.settings.sound')}</h3><p>{t('secondary.settings.soundSub')}</p></div>
+                    <button role="switch" aria-label={t('secondary.settings.sound')} aria-checked={soundEnabled} className="settings-switch"
                       onClick={() => { setSoundEnabled(!soundEnabled); safeStorage.setItem('soundEnabled', String(!soundEnabled)); triggerHaptic(10); }}>
                       <span><span /></span>
                     </button>
                   </div>
                   <div className="settings-row">
                     <Smartphone className="settings-row-icon" aria-hidden="true" />
-                    <div className="settings-copy"><h3>الاهتزاز</h3><p>استجابة خفيفة للمس على الأجهزة الداعمة</p></div>
-                    <button role="switch" aria-label="الاهتزاز" aria-checked={hapticEnabled} className="settings-switch"
+                    <div className="settings-copy"><h3>{t('secondary.settings.haptics')}</h3><p>{t('secondary.settings.hapticsSub')}</p></div>
+                    <button role="switch" aria-label={t('secondary.settings.haptics')} aria-checked={hapticEnabled} className="settings-switch"
                       onClick={() => {
                         setHapticEnabled(!hapticEnabled);
                         safeStorage.setItem('hapticEnabled', String(!hapticEnabled));
@@ -116,14 +123,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </button>
                   </div>
                   <details className="settings-maintenance">
-                    <summary>إصلاح مشاكل العرض</summary>
+                    <summary>{t('secondary.settings.fixDisplay')}</summary>
                     <div>
                       <button className="settings-repair" onClick={() => {
                         triggerHaptic(10);
-                        addToast('جاري التحديث', 'يتم الآن مسح الذاكرة المؤقتة وتحديث التطبيق...', 'info');
+                        addToast(t('secondary.settings.updatingToast'), t('secondary.settings.clearingToast'), 'info');
                         setTimeout(() => { purgeAllCachesAndReload(); }, 300);
-                      }}><RefreshCw size={18} aria-hidden="true" />مسح الكاش وإعادة فتح الموقع</button>
-                      <p>يحذف البيانات المؤقتة ويعيد تحميل الصفحة، مع الاحتفاظ بتفضيلاتك.</p>
+                      }}><RefreshCw size={18} aria-hidden="true" />{t('secondary.settings.clearCacheReopen')}</button>
+                      <p>{t('secondary.settings.clearCacheNote')}</p>
                     </div>
                   </details>
                 </>
@@ -134,43 +141,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="settings-permission">
                     {notificationsEnabled ? <CheckCircle2 aria-hidden="true" /> : <Bell aria-hidden="true" />}
                     <div className="settings-copy">
-                      <h3>إشعارات الجهاز</h3>
-                      <p>{support === 'install' ? 'تحتاج إضافة الموقع إلى الشاشة الرئيسية' :
-                        support === 'unsupported' ? 'غير مدعومة على هذا الجهاز' :
-                        support === 'denied' ? 'محظورة؛ غيّر الإذن من إعدادات الموقع في المتصفح' :
-                        notificationsEnabled ? 'مفعّلة على هذا الجهاز' : 'لم يتم تفعيلها بعد'}</p>
+                      <h3>{t('secondary.push.deviceNotifications')}</h3>
+                      <p>{support === 'install' ? t('secondary.settings.pushInstall') :
+                        support === 'unsupported' ? t('secondary.settings.pushUnsupported') :
+                        support === 'denied' ? t('secondary.settings.pushDenied') :
+                        notificationsEnabled ? t('secondary.settings.pushEnabled') : t('secondary.settings.pushNotEnabled')}</p>
                     </div>
                     {(support === 'supported' || notificationsEnabled) && (
                       <button className="settings-enable" disabled={notificationBusy}
                         onClick={notificationsEnabled ? stopNotifications : requestNotificationPermission}>
-                        {notificationBusy ? 'جارٍ الحفظ…' : notificationsEnabled ? 'إيقاف' : 'تفعيل'}</button>
+                        {notificationBusy ? t('secondary.settings.saving') : notificationsEnabled ? t('secondary.settings.disable') : t('secondary.settings.enable')}</button>
                     )}
                   </div>
                   <div className="settings-threshold">
-                    {support === 'install' && <p>على iPhone وiPad: أضف الموقع إلى الشاشة الرئيسية من قائمة المشاركة، ثم افتحه من الأيقونة وفعّل الإشعارات.</p>}
+                    {support === 'install' && <p>{t('secondary.settings.iosPushNote')}</p>}
                     {notificationError && <p role="alert" className="settings-notification-error">{notificationError}</p>}
-                    <p className="settings-notification-policy">ملخص للتغيّرات المهمة في الدولار واليورو والذهب، بحد أقصى {RATE_PUSH_MAX_DAILY} ملخصات يوميًا وفاصل {RATE_PUSH_INTERVAL / 60000} دقيقة، دون صوت. لا تُرسل ملخصات الأسعار من 10 مساءً إلى 8 صباحًا بتوقيت ليبيا. الرسائل الإدارية المهمة مستقلة عن ملخصات الأسعار.</p>
+                    <p className="settings-notification-policy">{t('secondary.settings.pushPolicy', { max: formatNumber(RATE_PUSH_MAX_DAILY), interval: formatNumber(RATE_PUSH_INTERVAL / 60000) })}</p>
                   </div>
                   <div className="settings-row">
                     <Bell className="settings-row-icon" aria-hidden="true" />
-                    <div className="settings-copy"><h3>تنبيهات داخل الموقع</h3><p>ملخص أثناء فتح الصفحة، بفاصل {IN_APP_DIGEST_INTERVAL / 60000} دقائق على الأقل؛ مستقل عن إشعارات الجهاز.</p></div>
-                    <button role="switch" aria-label="تنبيهات داخل الموقع" aria-checked={inAppNotifications} className="settings-switch"
+                    <div className="settings-copy"><h3>{t('secondary.settings.inApp')}</h3><p>{t('secondary.settings.inAppSub', { minutes: formatNumber(IN_APP_DIGEST_INTERVAL / 60000) })}</p></div>
+                    <button role="switch" aria-label={t('secondary.settings.inApp')} aria-checked={inAppNotifications} className="settings-switch"
                       onClick={() => setInAppNotifications(!inAppNotifications)}><span><span /></span></button>
                   </div>
                   <div className="settings-threshold">
-                    <div><label htmlFor="settings-threshold">حساسية التنبيه داخل الموقع</label>
-                      <output htmlFor="settings-threshold">{notificationThreshold.toFixed(3)} د.ل</output></div>
+                    <div><label htmlFor="settings-threshold">{t('secondary.settings.threshold')}</label>
+                      <output htmlFor="settings-threshold"><span dir="ltr">{notificationThreshold.toFixed(3)}</span> {t('common.lyd')}</output></div>
                     <input id="settings-threshold" type="range" min="0.001" max="0.1" step="0.001"
                       disabled={!inAppNotifications}
-                      value={notificationThreshold} aria-label="حساسية التنبيه"
-                      aria-valuetext={`${notificationThreshold.toFixed(3)} دينار ليبي`}
+                      value={notificationThreshold} aria-label={t('secondary.settings.thresholdLabel')}
+                      aria-valuetext={t('secondary.settings.thresholdValue', { value: notificationThreshold.toFixed(3) })}
                       onChange={event => {
                         const value = Number(event.target.value);
                         setNotificationThreshold(value);
                         safeStorage.setItem('notificationThreshold', String(value));
                       }} />
-                    <div className="settings-range-labels"><span>0.001 د.ل</span><span>0.100 د.ل</span></div>
-                    <p>حدّ تنبيهات تغيّر الأسعار أثناء فتح الموقع.</p>
+                    <div className="settings-range-labels"><span dir="ltr">0.001 {t('common.lyd')}</span><span dir="ltr">0.100 {t('common.lyd')}</span></div>
+                    <p>{t('secondary.settings.thresholdNote')}</p>
                   </div>
                 </>
               )}
@@ -178,28 +185,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {settingsTab === 'appearance' && (
                 <>
                   <div className="settings-row">
-                    <div className="settings-copy"><h3>الوضع الليلي والنهاري</h3></div><ThemeToggle />
+                    <div className="settings-copy"><h3>{t('secondary.settings.theme')}</h3></div><ThemeToggle />
                   </div>
                   <div className="settings-field">
-                    <label htmlFor="settings-font-size">حجم الخط</label>
-                    <select id="settings-font-size" aria-label="حجم الخط" value={fontSizePreference}
+                    <label htmlFor="settings-font-size">{t('secondary.settings.fontSize')}</label>
+                    <select id="settings-font-size" aria-label={t('secondary.settings.fontSize')} value={fontSizePreference}
                       onChange={event => {
                         const value = event.target.value as 'small' | 'medium' | 'large';
                         setFontSizePreference(value); safeStorage.setItem('fontSizePreference', value); triggerHaptic(10);
                       }}>
-                      <option value="small">صغير</option><option value="medium">متوسط</option><option value="large">كبير</option>
+                      <option value="small">{t('secondary.settings.fontSmall')}</option><option value="medium">{t('secondary.settings.fontMedium')}</option><option value="large">{t('secondary.settings.fontLarge')}</option>
                     </select>
                   </div>
                   <div className="settings-row">
-                    <div className="settings-copy"><h3>الوضع المضغوط</h3><p>مسافات أقل في بطاقات الأسعار</p></div>
-                    <button role="switch" aria-label="الوضع المضغوط" aria-checked={compactMode} className="settings-switch"
+                    <div className="settings-copy"><h3>{t('secondary.settings.compact')}</h3><p>{t('secondary.settings.compactSub')}</p></div>
+                    <button role="switch" aria-label={t('secondary.settings.compact')} aria-checked={compactMode} className="settings-switch"
                       onClick={() => { setCompactMode(!compactMode); safeStorage.setItem('compactMode', String(!compactMode)); triggerHaptic(10); }}>
                       <span><span /></span>
                     </button>
                   </div>
                   <div className="settings-row">
-                    <div className="settings-copy"><h3>الحركات والانتقالات</h3></div>
-                    <button role="switch" aria-label="الحركة" aria-checked={animationsEnabled} className="settings-switch"
+                    <div className="settings-copy"><h3>{t('secondary.settings.animations')}</h3></div>
+                    <button role="switch" aria-label={t('secondary.settings.motion')} aria-checked={animationsEnabled} className="settings-switch"
                       onClick={() => { setAnimationsEnabled(!animationsEnabled); safeStorage.setItem('animationsEnabled', String(!animationsEnabled)); triggerHaptic(10); }}>
                       <span><span /></span>
                     </button>
@@ -208,8 +215,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
             </div>
             <div className="settings-footer">
-              <span><CheckCircle2 size={16} aria-hidden="true" />تُحفظ التفضيلات تلقائيًا</span>
-              <button onClick={() => setShowSettingsModal(false)}>تم</button>
+              <span><CheckCircle2 size={16} aria-hidden="true" />{t('secondary.settings.savedAuto')}</span>
+              <button onClick={() => setShowSettingsModal(false)}>{t('secondary.settings.done')}</button>
             </div>
           </motion.div>
         </div>

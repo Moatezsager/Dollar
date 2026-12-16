@@ -1,7 +1,10 @@
 import React, { useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, LoaderCircle, Mail, Send } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle, Mail, Send } from 'lucide-react';
+import { useI18n } from './i18n';
 
 export const Contact = ({ onBack }: { onBack?: () => void }) => {
+  const { dir, t, formatNumber } = useI18n();
+  const BackIcon = dir === 'rtl' ? ArrowRight : ArrowLeft;
   const [formData, setFormData] = useState({ name: '', email: '', phone: '', message: '' });
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState('');
@@ -14,7 +17,7 @@ export const Contact = ({ onBack }: { onBack?: () => void }) => {
     const payload = Object.fromEntries(Object.entries(formData).map(([key, value]) => [key, value.trim()]));
     if (!payload.email || !payload.phone || !payload.message || payload.message.length > 1000) {
       setStatus('error');
-      setErrorMessage('أكمل بيانات التواصل واكتب رسالة لا تتجاوز 1000 حرف.');
+      setErrorMessage('legal.contact.errIncomplete');
       return;
     }
     submitting.current = true;
@@ -29,8 +32,7 @@ export const Contact = ({ onBack }: { onBack?: () => void }) => {
       const data = await response.json().catch(() => null);
       if (!response.ok || data?.success !== true) {
         throw new Error(typeof data?.error === 'string' ? data.error :
-          response.status === 429 ? 'أرسلت عدة رسائل خلال وقت قصير. انتظر قليلًا قبل المحاولة مجددًا.' :
-          'لم نتمكن من تأكيد إرسال الرسالة. بقي النص محفوظًا في هذه الصفحة.');
+          response.status === 429 ? 'legal.contact.errRateLimit' : 'legal.contact.errUnconfirmed');
       }
       setFormData({ name: '', email: '', phone: '', message: '' });
       setStatus('success');
@@ -38,14 +40,14 @@ export const Contact = ({ onBack }: { onBack?: () => void }) => {
     } catch (error) {
       setStatus('error');
       setErrorMessage(error instanceof Error && error.name !== 'TypeError' ? error.message :
-        'تعذر الاتصال. بقيت رسالتك في الصفحة؛ تحقق من اتصالك قبل المحاولة مجددًا.');
+        'legal.contact.errConnection');
     } finally {
       submitting.current = false;
     }
   };
 
   return (
-    <article className="content-page contact-page" dir="rtl">
+    <article className="content-page contact-page" dir={dir}>
       <style>{`
         .content-page.contact-page { max-width: 880px; padding: 28px 16px 160px; margin-inline: auto; color: var(--ink); }
         .contact-page button { min-height: 44px; border-radius: 8px; }
@@ -78,59 +80,59 @@ export const Contact = ({ onBack }: { onBack?: () => void }) => {
         .contact-success button { display: inline-flex; align-items: center; gap: 8px; margin-top: 24px; padding: 10px 16px; border: 1px solid var(--line); color: var(--positive); font-size: 14px; font-weight: 600; }
         @media (min-width: 768px) { .contact-layout { grid-template-columns: minmax(0, 1fr) 240px; gap: 40px; } .contact-page { padding-top: 40px; } }
       `}</style>
-      {onBack && <button className="contact-back" onClick={onBack}><ArrowRight size={18} aria-hidden="true" />العودة</button>}
+      {onBack && <button className="contact-back" onClick={onBack}><BackIcon size={18} aria-hidden="true" />{t('legal.contact.back')}</button>}
       <header className="contact-header">
-        <h1>اتصل بنا</h1>
-        <p>لديك ملاحظة على سعر، مشكلة في الموقع أو اقتراح؟ أرسلها لنا هنا.</p>
+        <h1>{t('legal.contact.title')}</h1>
+        <p>{t('legal.contact.subtitle')}</p>
       </header>
       <div className="contact-layout">
         {status === 'success' ? (
           <section className="contact-success" role="status">
             <CheckCircle2 size={36} aria-hidden="true" />
-            <h2 ref={successRef} tabIndex={-1}>تم الإرسال بنجاح!</h2>
-            <p>وصلت رسالتك إلى المنصة. سنراجعها، وقد نتواصل معك عبر البيانات التي أرسلتها.</p>
-            <button onClick={() => setStatus('idle')}><Mail size={18} aria-hidden="true" />إرسال رسالة أخرى</button>
+            <h2 ref={successRef} tabIndex={-1}>{t('legal.contact.successTitle')}</h2>
+            <p>{t('legal.contact.successText')}</p>
+            <button onClick={() => setStatus('idle')}><Mail size={18} aria-hidden="true" />{t('legal.contact.sendAnother')}</button>
           </section>
         ) : (
           <form className="contact-form" onSubmit={handleSubmit} aria-busy={status === 'loading'}>
-            {status === 'error' && <p className="contact-error" role="alert">{errorMessage}</p>}
+            {status === 'error' && <p className="contact-error" role="alert">{errorMessage.startsWith('legal.contact.') ? t(errorMessage, { count: formatNumber(1000) }) : errorMessage}</p>}
             <fieldset disabled={status === 'loading'}>
               <div className="contact-field">
-                <label htmlFor="contact-name">الاسم <span>(اختياري)</span></label>
-                <input id="contact-name" name="name" aria-label="الاسم (اختياري)" autoComplete="name" maxLength={100} placeholder="اسمك الكريم"
+                <label htmlFor="contact-name">{t('legal.contact.name')} <span>{t('legal.contact.optional')}</span></label>
+                <input id="contact-name" name="name" aria-label={t('legal.contact.nameAria')} autoComplete="name" maxLength={100} placeholder={t('legal.contact.namePlaceholder')}
                   value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} />
               </div>
               <div className="contact-field">
-                <label htmlFor="contact-email">البريد الإلكتروني</label>
+                <label htmlFor="contact-email">{t('legal.contact.email')}</label>
                 <input id="contact-email" name="email" type="email" autoComplete="email" required maxLength={254} dir="ltr" placeholder="name@example.com"
                   value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} />
               </div>
               <div className="contact-field">
-                <label htmlFor="contact-phone">رقم الهاتف (واتساب)</label>
+                <label htmlFor="contact-phone">{t('legal.contact.phone')}</label>
                 <input id="contact-phone" name="phone" type="tel" autoComplete="tel" required maxLength={40} dir="ltr" placeholder="09X XXX XXXX"
                   value={formData.phone} onChange={e => setFormData({ ...formData, phone: e.target.value })} />
               </div>
               <div className="contact-field">
-                <label htmlFor="contact-message">الرسالة</label>
-                <textarea id="contact-message" name="message" required maxLength={1000} rows={6} aria-describedby="contact-message-count" placeholder="اكتب رسالتك هنا..."
+                <label htmlFor="contact-message">{t('legal.contact.message')}</label>
+                <textarea id="contact-message" name="message" required maxLength={1000} rows={6} aria-describedby="contact-message-count" placeholder={t('legal.contact.messagePlaceholder')}
                   value={formData.message} onChange={e => setFormData({ ...formData, message: e.target.value })} />
-                <div className="contact-count" id="contact-message-count"><span>الحد الأقصى 1000 حرف</span><span dir="ltr">{formData.message.length} / 1000</span></div>
+                <div className="contact-count" id="contact-message-count"><span>{t('legal.contact.maxChars', { count: formatNumber(1000) })}</span><span dir="ltr">{formatNumber(formData.message.length)} / {formatNumber(1000)}</span></div>
               </div>
             </fieldset>
             <button className="contact-submit" type="submit" disabled={status === 'loading'}>
               {status === 'loading' ? <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> : <Send size={18} aria-hidden="true" />}
-              {status === 'loading' ? 'جارٍ الإرسال…' : 'إرسال الرسالة'}
+              {status === 'loading' ? t('legal.contact.sending') : t('legal.contact.send')}
             </button>
           </form>
         )}
         <aside className="contact-notes">
-          <section><h2>حتى نفهم ملاحظتك</h2><ul>
-            <li>عند الإبلاغ عن سعر، اذكر العملة والسوق ووقت الملاحظة.</li>
-            <li>عند حدوث مشكلة، اذكر نوع الجهاز والمتصفح وما حدث.</li>
-            <li>نراجع الاقتراحات والرسائل بحسب موضوعها؛ لا يوجد موعد رد مضمون.</li>
+          <section><h2>{t('legal.contact.notesTitle')}</h2><ul>
+            <li>{t('legal.contact.note1')}</li>
+            <li>{t('legal.contact.note2')}</li>
+            <li>{t('legal.contact.note3')}</li>
           </ul></section>
-          <section><h2>بيانات التواصل</h2><p>نطلب البريد ورقم الهاتف للمتابعة عند الحاجة. قد تُحفظ الرسالة وتُحوّل إلى قناة الإدارة على Telegram. لا ترسل كلمات مرور أو بيانات بطاقات أو وثائق حساسة.</p></section>
-          <section><h2>عن الأسعار</h2><p>المنصة تعرض معلومات للمقارنة، ولا تنفّذ بيعًا أو شراءً للعملات.</p></section>
+          <section><h2>{t('legal.contact.dataTitle')}</h2><p>{t('legal.contact.dataText')}</p></section>
+          <section><h2>{t('legal.contact.ratesTitle')}</h2><p>{t('legal.contact.ratesText')}</p></section>
         </aside>
       </div>
     </article>

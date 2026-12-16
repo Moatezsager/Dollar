@@ -2,6 +2,7 @@ import React from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { WifiOff, AlertCircle } from "lucide-react";
 import { AppStatus } from "../../types/rates";
+import { useI18n } from "../../i18n";
 
 interface OfflineBannerProps {
   isOffline: boolean;
@@ -9,17 +10,18 @@ interface OfflineBannerProps {
   lastUpdated?: string;
 }
 
-const savedLabel = (iso?: string) => {
+const savedLabel = (iso: string | undefined, formatDateTime: (value: string | number | Date, options?: Intl.DateTimeFormatOptions) => string) => {
   const time = Date.parse(iso || '');
   if (!Number.isFinite(time)) return null;
-  return new Intl.DateTimeFormat('ar-LY', {
-    timeZone: 'Africa/Tripoli', day: 'numeric', month: 'long',
+  return formatDateTime(time, {
+    dateStyle: undefined, timeStyle: undefined, day: 'numeric', month: 'long',
     hour: '2-digit', minute: '2-digit', hour12: false,
-  }).format(time);
+  });
 };
 
 export const OfflineBanner: React.FC<OfflineBannerProps> = ({ isOffline, appStatus, lastUpdated }) => {
-  const saved = savedLabel(lastUpdated);
+  const { t, formatNumber, formatDateTime } = useI18n();
+  const saved = savedLabel(lastUpdated, formatDateTime);
   return (
     <>
       {/* Offline & Stale Data Warning - Top Banner */}
@@ -43,18 +45,18 @@ export const OfflineBanner: React.FC<OfflineBannerProps> = ({ isOffline, appStat
                 </div>
                 <div className="flex flex-col">
                   <span className="text-xs font-black uppercase tracking-widest">
-                    {isOffline ? "أنت الآن في وضع عدم الاتصال" : "تنبيه: البيانات قديمة"}
+                    {isOffline ? t('secondary.offline.title') : t('secondary.offline.staleTitle')}
                   </span>
                   <p className="text-xs opacity-90 font-medium leading-tight">
                     {isOffline ? (
                       saved
-                        ? `تعرض الآن آخر أسعار محفوظة على جهازك بتاريخ ${saved} بتوقيت ليبيا، وستتحدث فور عودة الاتصال.`
-                        : "يرجى التحقق من اتصال الإنترنت للحصول على آخر التحديثات اللحظية."
+                        ? t('secondary.offline.saved', { saved })
+                        : t('secondary.offline.checkConnection')
                     ) : (
                       appStatus?.minutesSinceLastChange && appStatus.minutesSinceLastChange > 60 ? (
-                        `آخر تغيير في الأسعار كان منذ ${Math.floor(appStatus.minutesSinceLastChange / 60)} ساعة. قد تختلف الأسعار الحالية.`
+                        t('secondary.offline.lastChangeHours', { hours: formatNumber(Math.floor(appStatus.minutesSinceLastChange / 60)) })
                       ) : (
-                        `آخر تحديث للبيانات كان منذ أكثر من 12 ساعة. الأسعار قد تختلف.`
+                        t('secondary.offline.lastUpdateOld')
                       )
                     )}
                   </p>
@@ -66,7 +68,7 @@ export const OfflineBanner: React.FC<OfflineBannerProps> = ({ isOffline, appStat
                   onClick={() => window.location.reload()}
                   className="px-4 py-2 bg-white text-rose-600 text-xs font-black rounded-xl hover:bg-zinc-100 transition-all active:scale-95 shadow-md shrink-0"
                 >
-                  تحديث الصفحة
+                  {t('secondary.offline.reload')}
                 </button>
               )}
             </div>

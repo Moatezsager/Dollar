@@ -3,6 +3,7 @@ import { Coins } from "lucide-react";
 import { Rates, METAL_IDS } from "../../types/rates";
 import { RateCell } from "../RateCell";
 import { RateSkeleton } from "../ui/RateSkeleton";
+import { useI18n } from "../../i18n";
 
 interface GoldMetalsSectionProps {
   activeTab: string;
@@ -21,6 +22,7 @@ export const GoldMetalsSection: React.FC<GoldMetalsSectionProps> = ({
   trends24h,
   setSelectedRate,
 }) => {
+  const { t, itemName } = useI18n();
   return (
     <div className={activeTab === 'gold' ? 'block space-y-8 md:space-y-16' : 'hidden md:block md:space-y-16'}>
       {/* Mobile Gold Header */}
@@ -29,8 +31,8 @@ export const GoldMetalsSection: React.FC<GoldMetalsSectionProps> = ({
           <Coins className="w-6 h-6" />
         </div>
         <div>
-          <h2 className="text-xl font-black text-white">المعادن الثمينة</h2>
-          <p className="text-xs text-slate-400 mt-0.5">أسعار الذهب والفضة</p>
+          <h2 className="text-xl font-black text-white">{t('metals.title')}</h2>
+          <p className="text-xs text-slate-400 mt-0.5">{t('metals.subtitle')}</p>
         </div>
       </div>
 
@@ -41,8 +43,8 @@ export const GoldMetalsSection: React.FC<GoldMetalsSectionProps> = ({
               <Coins className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-gradient tracking-wide">المعادن الثمينة</h3>
-              <p className="text-xs text-slate-400 font-medium mt-0.5">أسعار الذهب والفضة</p>
+              <h3 className="text-lg font-bold text-gradient tracking-wide">{t('metals.title')}</h3>
+              <p className="text-xs text-slate-400 font-medium mt-0.5">{t('metals.subtitle')}</p>
             </div>
           </div>
         </div>
@@ -51,7 +53,7 @@ export const GoldMetalsSection: React.FC<GoldMetalsSectionProps> = ({
           {(!rates || configTerms.length === 0) ? (
             Array(5).fill(0).map((_, i) => <RateSkeleton key={i} />)
           ) : !configTerms.some(t => METAL_IDS.includes(t.id) && !staleCurrencies.has(t.id)) ? (
-            <p role="status" className="col-span-full py-8 text-center text-sm text-slate-400">لا توجد أسعار معادن متاحة</p>
+            <p role="status" className="col-span-full py-8 text-center text-sm text-slate-400">{t('metals.none')}</p>
           ) : (
             configTerms.filter(t => METAL_IDS.includes(t.id) && !staleCurrencies.has(t.id))
               .map(term => {
@@ -68,7 +70,7 @@ export const GoldMetalsSection: React.FC<GoldMetalsSectionProps> = ({
                   trend={trends24h[term.id]?.parallel}
                   lastChangedDate={rates?.lastChanged?.parallel[term.id]}
                   decimals={isSilver ? 2 : 0}
-                  onClick={() => setSelectedRate({ code: term.id, name: term.name, market: 'parallel' })}
+                  onClick={() => setSelectedRate({ code: term.id, name: itemName(term.id, term.name), market: 'parallel' })}
                 />
               );
             })

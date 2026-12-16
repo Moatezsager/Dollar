@@ -1,6 +1,7 @@
 import React from "react";
 import { RefreshCw } from "lucide-react";
 import AppInstallUninstall from "./AppInstallUninstall";
+import { useI18n } from "../i18n";
 
 interface FooterProps {
   onlineCount: number | null;
@@ -17,6 +18,7 @@ export const Footer: React.FC<FooterProps> = ({
   addToast,
   manualCachePurgeAndReload,
 }) => {
+  const { t, formatNumber } = useI18n();
   return (
     <>
       {/* Footer - Desktop inside main container */}
@@ -35,11 +37,11 @@ export const Footer: React.FC<FooterProps> = ({
                 <div className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></div>
               </div>
               <span className="text-xs font-mono text-slate-300 tracking-tighter">
-                {onlineCount.toLocaleString()}
+                {formatNumber(onlineCount)}
               </span>
             </div>
             <div className="w-px h-3 bg-white/10"></div>
-            <span className="text-xs font-medium text-slate-500 uppercase tracking-widest">اتصال مباشر الآن</span>
+            <span className="text-xs font-medium text-slate-500 uppercase tracking-widest">{t('secondary.common.onlineNow')}</span>
           </div>}
         </div>
         
@@ -59,24 +61,24 @@ export const Footer: React.FC<FooterProps> = ({
       <footer className="hidden md:flex flex-col items-center justify-center py-10 mt-12 border-t border-slate-700/50 bg-[#020617] relative z-10 w-full px-6 max-w-7xl mx-auto">
         <div className="w-full max-w-2xl mx-auto mb-10 pb-10 border-b border-slate-800/60">
            <div className="text-center mb-4">
-             <h3 className="text-lg font-bold text-white mb-2">تطبيق مؤشر الدينار</h3>
-             <p className="text-slate-400 text-sm">احصل على أسرع وأفضل تجربة للمنصة من خلال التثبيت على جهازك.</p>
+             <h3 className="text-lg font-bold text-white mb-2">{t('secondary.footer.appTitle')}</h3>
+             <p className="text-slate-400 text-sm">{t('secondary.footer.appText')}</p>
            </div>
            <AppInstallUninstall />
         </div>
         
         <div className="flex items-center justify-center gap-8 mb-8">
           <button onClick={() => { window.scrollTo(0,0); setCurrentPage('terms'); }} className="text-sm font-medium text-slate-400 hover:text-emerald-400 transition-colors">
-            شروط الاستخدام
+            {t('secondary.footer.terms')}
           </button>
           <button onClick={() => { window.scrollTo(0,0); setCurrentPage('privacy'); }} className="text-sm font-medium text-slate-400 hover:text-emerald-400 transition-colors">
-            سياسة الخصوصية
+            {t('secondary.common.privacyPolicy')}
           </button>
           <button onClick={() => { window.scrollTo(0,0); setCurrentPage('contact'); }} className="text-sm font-medium text-slate-400 hover:text-emerald-400 transition-colors">
-            اتصل بنا
+            {t('secondary.common.contactUs')}
           </button>
           <button onClick={() => { window.scrollTo(0,0); setCurrentPage('about'); }} className="text-sm font-medium text-slate-400 hover:text-emerald-400 transition-colors">
-            عن المنصة
+            {t('secondary.common.aboutPlatform')}
           </button>
         </div>
         
@@ -84,7 +86,7 @@ export const Footer: React.FC<FooterProps> = ({
           <button 
             onClick={async () => {
               triggerHaptic(10);
-              addToast('تحديث الواجهة', 'جاري تفريغ الذاكرة المؤقتة وتحديث المتصفح...', 'info');
+              addToast(t('secondary.footer.updateToastTitle'), t('secondary.footer.updateToastBody'), 'info');
               setTimeout(() => {
                 manualCachePurgeAndReload();
               }, 300);
@@ -92,15 +94,15 @@ export const Footer: React.FC<FooterProps> = ({
             className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-400 hover:text-white border border-slate-700/50 text-xs font-bold transition-all active:scale-95 shadow-sm"
           >
             <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
-            <span>التحقق من التحديثات وتفريغ الكاش</span>
+            <span>{t('secondary.footer.checkUpdates')}</span>
           </button>
         </div>
 
         <div className="flex flex-col items-center gap-3 opacity-60 hover:opacity-100 transition-opacity">
           <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-blue-500/20 flex items-center justify-center border border-slate-700/50">
-            <img src="/icons/icon-192.png" alt="مؤشر الدينار" width="24" height="24" loading="lazy" className="w-6 h-6 rounded-full" />
+            <img src="/icons/icon-192.png" alt={t('brand.name')} width="24" height="24" loading="lazy" className="w-6 h-6 rounded-full" />
           </div>
-          <span className="text-xs text-slate-500 font-medium">مؤشر الدينار &copy; {new Date().getFullYear()} - جميع الحقوق محفوظة</span>
+          <span className="text-xs text-slate-500 font-medium">{t('secondary.footer.rights', { year: new Date().getFullYear() })}</span>
         </div>
       </footer>
     </>

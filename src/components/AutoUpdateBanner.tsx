@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import {RefreshCw, X} from 'lucide-react';
 import {onUpdateAvailable, purgeAllCachesAndReload} from '../utils/autoUpdater';
+import {useI18n} from '../i18n';
 
 const UPDATE_DELAY = 3;
 
@@ -11,6 +12,7 @@ export const AutoUpdateBanner: React.FC = () => {
   const [isUpdating, setIsUpdating] = useState(false);
   const updatingRef = useRef(false);
   const reduceMotion = useReducedMotion();
+  const {t, dir, formatNumber} = useI18n();
 
   useEffect(() => {
     const showUpdate = () => setUpdateAvailable(true);
@@ -46,7 +48,7 @@ export const AutoUpdateBanner: React.FC = () => {
 
   return <AnimatePresence>
     {updateAvailable && <motion.aside
-      className="update-notice" dir="rtl" aria-labelledby="update-notice-title"
+      className="update-notice" dir={dir} aria-labelledby="update-notice-title"
       initial={{opacity: 0, y: reduceMotion ? 0 : 12}}
       animate={{opacity: 1, y: 0}}
       exit={{opacity: 0, y: reduceMotion ? 0 : 8}}
@@ -55,25 +57,25 @@ export const AutoUpdateBanner: React.FC = () => {
       <div className="update-notice-header">
         <img src="/icon-192.png" alt="" width={38} height={38} />
         <div role="status" aria-atomic="true">
-          <h2 id="update-notice-title">{isUpdating ? 'جارٍ تحديث الواجهة' : 'تحديث جديد للواجهة'}</h2>
+          <h2 id="update-notice-title">{isUpdating ? t('secondary.update.updatingTitle') : t('secondary.update.newTitle')}</h2>
         </div>
-        <button type="button" className="update-notice-dismiss" aria-label="إغلاق تنبيه التحديث"
-          title="إغلاق تنبيه التحديث" disabled={isUpdating} onClick={dismiss}><X size={19} aria-hidden="true" /></button>
+        <button type="button" className="update-notice-dismiss" aria-label={t('secondary.update.closeNotice')}
+          title={t('secondary.update.closeNotice')} disabled={isUpdating} onClick={dismiss}><X size={19} aria-hidden="true" /></button>
       </div>
       <div className="update-notice-actions">
         <p className="update-notice-countdown">
-          {isUpdating ? 'يُطبّق التحديث الآن…' : <>
-            <span>التحديث التلقائي خلال</span>
-            <span className="update-notice-time"><output aria-live="off">{countdown}</output><span>{countdown === 1 ? 'ثانية' : 'ثوانٍ'}</span></span>
+          {isUpdating ? t('secondary.update.applying') : <>
+            <span>{t('secondary.update.autoIn')}</span>
+            <span className="update-notice-time"><output aria-live="off">{formatNumber(countdown)}</output><span>{countdown === 1 ? t('secondary.update.second') : t('secondary.update.seconds')}</span></span>
           </>}
         </p>
         <button type="button" className="update-notice-primary" onClick={triggerUpdate} disabled={isUpdating}>
           <RefreshCw size={18} className={isUpdating ? 'update-notice-spinner' : ''} aria-hidden="true" />
-          <span>{isUpdating ? 'جارٍ التحديث' : 'تحديث الآن'}</span>
+          <span>{isUpdating ? t('secondary.update.updating') : t('secondary.update.now')}</span>
         </button>
       </div>
-      {!isUpdating && <div className="update-notice-progress" role="progressbar" aria-label="الوقت المتبقي للتحديث"
-        aria-valuemin={0} aria-valuemax={UPDATE_DELAY} aria-valuenow={countdown} aria-valuetext={countdown + (countdown === 1 ? ' ثانية' : ' ثوانٍ')}>
+      {!isUpdating && <div className="update-notice-progress" role="progressbar" aria-label={t('secondary.update.remaining')}
+        aria-valuemin={0} aria-valuemax={UPDATE_DELAY} aria-valuenow={countdown} aria-valuetext={t('secondary.update.remainingValue', {count: formatNumber(countdown), unit: countdown === 1 ? t('secondary.update.second') : t('secondary.update.seconds')})}>
         <span style={{transform: 'scaleX(' + countdown / UPDATE_DELAY + ')'}} />
       </div>}
     </motion.aside>}

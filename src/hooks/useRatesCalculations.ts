@@ -6,6 +6,7 @@ import { Minus, Activity, TrendingUp } from "lucide-react";
 import { getRateHistory, libyaDayKey } from '../utils/rateHistory';
 import { detectCurrency } from "../utils/detectCurrency";
 import { convertAmounts } from "../utils/converter";
+import { useI18n } from "../i18n";
 
 interface UseRatesCalculationsProps {
   rates: Rates | null;
@@ -20,6 +21,7 @@ export function useRatesCalculations({
   configTerms,
   selectedRate,
 }: UseRatesCalculationsProps) {
+  const { t, itemName } = useI18n();
   const [requestedChartRange, setChartRange] = useState<'24h' | '7d' | 'all'>('7d');
   const chartRange = selectedRate?.market === 'official' && requestedChartRange === '24h' ? '7d' : requestedChartRange;
 
@@ -62,7 +64,7 @@ export function useRatesCalculations({
   }, [history, chartRange, selectedRate?.market]);
 
   const chartData = useMemo(() => {
-    const targetRate = selectedRate || { code: 'USD', name: 'دولار أمريكي', market: 'parallel' as const };
+    const targetRate = selectedRate || { code: 'USD', name: itemName('USD'), market: 'parallel' as const };
     return getRateHistory(filteredHistory, targetRate);
   }, [selectedRate, filteredHistory]);
 
@@ -85,7 +87,7 @@ export function useRatesCalculations({
   }, [chartData, selectedRate?.market]);
 
   const advancedStats = useMemo(() => {
-    const targetRate = selectedRate || { code: 'USD', name: 'دولار أمريكي', market: 'parallel' as const };
+    const targetRate = selectedRate || { code: 'USD', name: itemName('USD'), market: 'parallel' as const };
     if (!history.length) return { ma30: 0, support: 0, resistance: 0 };
     
     const now = new Date();
@@ -206,8 +208,8 @@ export function useRatesCalculations({
     
     if (absChange < 0.5) {
       return { 
-        label: 'مستقر', 
-        description: 'السوق يشهد استقراراً نسبياً',
+        label: t('market.stable'), 
+        description: t('market.stableDesc'),
         color: 'text-emerald-400',
         bg: 'bg-emerald-500/10',
         border: 'border-emerald-500/20',
@@ -215,8 +217,8 @@ export function useRatesCalculations({
       };
     } else if (absChange <= 2) {
       return { 
-        label: 'متذبذب', 
-        description: 'تغيرات ملحوظة في أسعار الصرف',
+        label: t('market.volatile'), 
+        description: t('market.volatileDesc'),
         color: 'text-amber-400',
         bg: 'bg-amber-500/10',
         border: 'border-amber-500/20',
@@ -224,15 +226,15 @@ export function useRatesCalculations({
       };
     } else {
       return { 
-        label: 'شديد التقلب', 
-        description: 'تقلبات حادة في السوق اليوم',
+        label: t('market.highlyVolatile'), 
+        description: t('market.highlyVolatileDesc'),
         color: 'text-rose-400',
         bg: 'bg-rose-500/10',
         border: 'border-rose-500/20',
         icon: TrendingUp
       };
     }
-  }, [trends24h]);
+  }, [trends24h, t]);
 
   // Converter State & Logic
   const [convActiveField, setConvActiveField] = useState<'top' | 'parallel' | 'official'>('top');
@@ -281,9 +283,9 @@ export function useRatesCalculations({
     list.push({
       id: 'USD',
       code: 'USD',
-      name: 'دولار أمريكي (كاش)',
+      name: itemName('USD'),
       category: 'parallel',
-      categoryLabel: 'سوق موازي • كاش',
+      categoryLabel: t('cat.parallelCash'),
       flag: 'us',
       aliases: ['دولار', 'دولر', 'كاش', 'امريكي', 'dollar', 'usd', 'نقدي', 'ورق', 'طرابلس', 'بنغازي'],
       rate: usdRate,
@@ -297,9 +299,9 @@ export function useRatesCalculations({
     list.push({
       id: 'USD_CHECKS',
       code: 'USD_CHECKS',
-      name: 'دولار أمريكي (صكوك المصارف)',
+      name: itemName('USD_CHECKS'),
       category: 'checks',
-      categoryLabel: 'صكوك مصرفية',
+      categoryLabel: t('cat.bankCheques'),
       flag: 'building',
       aliases: ['صكوك', 'شكوك', 'شيك', 'شيكات', 'صك', 'صكوك المصارف', 'check', 'checks', 'دولار صكوك'],
       rate: usdChecksRate,
@@ -319,17 +321,17 @@ export function useRatesCalculations({
       const isSilver = term.id.includes('SILVER');
 
       let category: SearchableItem['category'] = 'parallel';
-      let categoryLabel = 'سوق موازي';
+      let categoryLabel = t('cat.parallel');
 
       if (isMetal) {
         category = 'metals';
-        categoryLabel = isSilver ? 'فضة' : 'ذهب';
+        categoryLabel = isSilver ? t('cat.silver') : t('cat.gold');
       } else if (isCheck) {
         category = 'checks';
         categoryLabel = 'صكوك مصرفية';
       } else if (isTransfer) {
         category = 'transfers';
-        categoryLabel = 'حوالات خارجية';
+        categoryLabel = t('cat.transfers');
       }
 
       const rate = rates.parallel?.[term.id] || 0;
@@ -338,7 +340,7 @@ export function useRatesCalculations({
       list.push({
         id: term.id,
         code: term.id,
-        name: term.name,
+        name: itemName(term.id, term.name),
         category,
         categoryLabel,
         flag: term.flag || (isMetal ? (isSilver ? 'silver' : 'gold') : 'coins'),
@@ -359,9 +361,9 @@ export function useRatesCalculations({
       list.push({
         id: 'OFFICIAL_' + curr.code,
         code: curr.code,
-        name: `${curr.name} (رسمي)`,
+        name: `${itemName(curr.code, curr.name)} ${t('cat.officialSuffix')}`,
         category: 'official',
-        categoryLabel: 'سعر رسمي • المركزي',
+        categoryLabel: t('cat.official'),
         flag: curr.flag,
         aliases: [curr.code, curr.name, 'رسمي', 'مركزي', 'مصرف ليبيا المركزي'],
         rate,
@@ -373,7 +375,7 @@ export function useRatesCalculations({
     });
 
     return list;
-  }, [rates, configTerms, dynamicCurrencies, trends24h, usdRate, prevUsdRate, usdChecksRate, prevUsdChecksRate, usdChecksLastChanged]);
+  }, [rates, configTerms, dynamicCurrencies, trends24h, usdRate, prevUsdRate, usdChecksRate, prevUsdChecksRate, usdChecksLastChanged, t, itemName]);
 
   return {
     chartRange,

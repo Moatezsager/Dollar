@@ -1,6 +1,7 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
+import { I18nProvider } from './i18n';
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import { safeStorage } from './utils/storage.ts';
 import './index.css';
@@ -74,20 +75,26 @@ if (rootEl) {
   try {
     createRoot(rootEl).render(
       <StrictMode>
-        <ErrorBoundary>
+        <I18nProvider><ErrorBoundary>
           <App />
-        </ErrorBoundary>
+        </ErrorBoundary></I18nProvider>
       </StrictMode>,
     );
   } catch (renderErr) {
     console.error('Fatal render error:', renderErr);
     logErrorToServer(renderErr, 'main.tsx createRoot');
+    const fatalLang = document.documentElement.lang;
+    const fatal = fatalLang === 'en'
+      ? { dir: 'ltr', title: 'The app failed to load', body: 'Please reload the page or open the link in an external browser such as Chrome or Safari.', retry: 'Try again' }
+      : fatalLang === 'fr'
+        ? { dir: 'ltr', title: "Échec du chargement de l'application", body: 'Veuillez recharger la page ou ouvrir le lien dans un navigateur externe tel que Chrome ou Safari.', retry: 'Réessayer' }
+        : { dir: 'rtl', title: 'حدث خطأ في تحميل التطبيق', body: 'يرجى إعادة تحميل الصفحة أو فتح الرابط في متصفح خارجي مثل Chrome أو Safari.', retry: 'إعادة المحاولة' };
     rootEl.innerHTML = `
-      <div style="min-height:100vh;background-color:#091121;display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px;font-family:sans-serif;" dir="rtl">
+      <div style="min-height:100vh;background-color:#091121;display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px;font-family:sans-serif;" dir="${fatal.dir}">
         <div style="background:rgba(15,23,42,0.9);border:1px solid #334155;border-radius:24px;padding:24px;max-width:400px;width:100%;">
-          <h2 style="font-size:18px;margin-bottom:12px;">حدث خطأ في تحميل التطبيق</h2>
-          <p style="color:#94a3b8;font-size:14px;margin-bottom:20px;">يرجى إعادة تحميل الصفحة أو فتح الرابط في متصفح خارجي مثل Chrome أو Safari.</p>
-          <button onclick="window.location.reload()" style="background:#10b981;color:#000;border:none;padding:10px 24px;border-radius:12px;font-weight:bold;cursor:pointer;">إعادة المحاولة</button>
+          <h2 style="font-size:18px;margin-bottom:12px;">${fatal.title}</h2>
+          <p style="color:#94a3b8;font-size:14px;margin-bottom:20px;">${fatal.body}</p>
+          <button onclick="window.location.reload()" style="background:#10b981;color:#000;border:none;padding:10px 24px;border-radius:12px;font-weight:bold;cursor:pointer;">${fatal.retry}</button>
         </div>
       </div>
     `;

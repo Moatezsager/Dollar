@@ -1,5 +1,6 @@
 import React from "react";
 import { Home, Coins, Calculator, LineChart, LayoutGrid } from "lucide-react";
+import { useI18n } from "../i18n";
 
 interface MobileNavProps {
   activeTab: 'main' | 'gold' | 'charts' | 'converter' | 'more';
@@ -7,16 +8,16 @@ interface MobileNavProps {
   triggerHaptic: (pattern?: number | number[]) => void;
 }
 
-export const MobileNav: React.FC<MobileNavProps> = ({ activeTab, setActiveTab, triggerHaptic }) => (
+export const MobileNav: React.FC<MobileNavProps> = ({ activeTab, setActiveTab, triggerHaptic }) => { const { t, dir } = useI18n(); return (
   <div className="mobile-nav-shell md:hidden fixed bottom-0 left-0 right-0 z-[90] pb-safe pointer-events-none flex justify-center">
-    <nav id="mobile-bottom-nav" dir="rtl" aria-label="التنقل الرئيسي"
+    <nav id="mobile-bottom-nav" dir={dir} aria-label={t('nav.main')}
       className="pointer-events-auto w-full max-w-[640px] grid grid-cols-5 gap-1 px-2 py-1">
       {[
-        { id: 'main', icon: Home, label: 'الرئيسية' },
-        { id: 'gold', icon: Coins, label: 'الذهب' },
-        { id: 'converter', icon: Calculator, label: 'المحول' },
-        { id: 'charts', icon: LineChart, label: 'التحليل' },
-        { id: 'more', icon: LayoutGrid, label: 'المزيد' },
+        { id: 'main', icon: Home, label: t('nav.home') },
+        { id: 'gold', icon: Coins, label: t('nav.gold') },
+        { id: 'converter', icon: Calculator, label: t('nav.converter') },
+        { id: 'charts', icon: LineChart, label: t('nav.analysis') },
+        { id: 'more', icon: LayoutGrid, label: t('nav.more') },
       ].map((tab) => {
         const active = activeTab === tab.id;
         const Icon = tab.icon;
@@ -34,4 +35,4 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeTab, setActiveTab, t
       })}
     </nav>
   </div>
-);
+); };

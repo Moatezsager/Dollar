@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { HistoryPoint } from "../types/rates";
+import { useI18n } from "../i18n";
 
 export interface ShareCardData {
   code: string; name: string; price: number; isGold: boolean;
@@ -31,6 +32,7 @@ export function useShareImage(
   triggerHaptic: (pattern?: number | number[]) => void,
   addToast: (title: string, message: string, type?: 'info' | 'up' | 'down') => void
 ) {
+  const { t } = useI18n();
   const [isGeneratingShareImage, setIsGeneratingShareImage] = useState(false);
   const [shareData, setShareData] = useState<ShareCardData | null>(null);
 
@@ -61,8 +63,8 @@ export function useShareImage(
           const file = new File([blob], fileName, { type: 'image/png' });
           if (navigator.canShare && navigator.canShare({ files: [file] })) {
             await navigator.share({
-              title: 'مؤشر الدينار',
-              text: `سعر ${name} الآن: ${price.toFixed(isGold ? 0 : 2)} د.ل`,
+              title: t('brand.name'),
+              text: t('share.now', { name, price: price.toFixed(isGold ? 0 : 2) }),
               files: [file]
             });
             return;
@@ -74,12 +76,12 @@ export function useShareImage(
         link.download = fileName;
         link.href = dataUrl;
         link.click();
-        addToast('تم الحفظ', 'تم حفظ صورة السعر بنجاح', 'info');
+        addToast(t('share.saved'), t('share.savedText'), 'info');
       }
     } catch (err: any) {
       if (err?.name === 'AbortError') return; // visitor cancelled the share sheet
       console.error(err);
-      addToast('خطأ', 'فشل إنشاء الصورة للمشاركة', 'down');
+      addToast(t('share.error'), t('share.errorText'), 'down');
     } finally {
       setIsGeneratingShareImage(false);
       setShareData(null);

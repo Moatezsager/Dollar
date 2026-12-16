@@ -4,6 +4,7 @@ import { Search, X } from "lucide-react";
 import { SearchResult } from "../../utils/smartSearch";
 import { RateCell } from "../RateCell";
 import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
+import { useI18n } from '../../i18n';
 
 interface SearchModalProps {
   showSearchModal: boolean;
@@ -26,6 +27,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   setSelectedRate,
   handleShareCardImage,
 }) => {
+  const { t, dir, formatNumber, itemName } = useI18n();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useDialogAccessibility(showSearchModal, () => setShowSearchModal(false));
 
@@ -55,14 +57,14 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             transition={{ duration: 0.2 }}
             className="w-full max-w-2xl bg-[#090e1a]/95 backdrop-blur-2xl border border-white/10 rounded-3xl p-4 sm:p-5 shadow-[0_20px_60px_rgba(0,0,0,0.85)] space-y-3 mb-16 relative"
           >
-            {/* Header with Title 'البحث' & Close Button */}
+            {/* Header with title & close button */}
             <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.08]">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
                   <Search className="w-4 h-4" />
                 </div>
                 <h3 id="search-dialog-title" className="text-base sm:text-lg font-bold text-white">
-                  البحث
+                  {t('secondary.search.title')}
                 </h3>
               </div>
 
@@ -72,8 +74,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                   setShowSearchModal(false);
                 }}
                 className="w-11 h-11 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center transition-all"
-                title="إغلاق (Esc)"
-                aria-label="إغلاق"
+                title={t('secondary.search.closeEsc')}
+                aria-label={t('secondary.common.close')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -86,12 +88,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 <input
                   ref={searchInputRef}
                   type="text"
-                  aria-label="البحث عن عملة أو ذهب أو صكوك"
+                  aria-label={t('secondary.search.label')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="ابحث عن أي عملة أو ذهب أو صكوك..."
-                  className="flex-1 min-w-0 bg-transparent text-base text-white placeholder-zinc-400 focus:outline-none font-medium text-right"
-                  dir="rtl"
+                  placeholder={t('secondary.search.placeholder')}
+                  className="flex-1 min-w-0 bg-transparent text-base text-white placeholder-zinc-400 focus:outline-none font-medium text-start"
+                  dir={dir}
                 />
                 {searchQuery && (
                   <button
@@ -101,7 +103,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                       searchInputRef.current?.focus();
                     }}
                     className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-300 hover:text-white flex items-center justify-center transition-all shrink-0"
-                    title="مسح"
+                    title={t('secondary.search.clear')} aria-label={t('secondary.search.clear')}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -113,12 +115,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             {searchQuery.trim().length > 0 && (
               <div className="space-y-3 pt-2">
                 <div className="flex items-center justify-between text-xs text-zinc-400 px-1">
-                  <span>نتائج مطابقة: <strong className="text-emerald-400">{searchResults.length}</strong></span>
-                  <span className="text-[11px] text-zinc-500">انقر على الكرت للتفاصيل</span>
+                  <span>{t('secondary.search.matches', { count: formatNumber(searchResults.length) })}</span>
+                  <span className="text-[11px] text-zinc-500">{t('secondary.search.tapCard')}</span>
                 </div>
 
                 {searchResults.length > 0 ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 max-h-[60vh] overflow-y-auto pr-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 max-h-[60vh] overflow-y-auto pe-1">
                     {searchResults.map(({ item, matchedBy }) => {
                       const isOfficial = item.category === 'official';
                       const rate = item.rate || 0;
@@ -134,17 +136,17 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                               item.category === 'transfers' ? 'bg-purple-500/10 text-purple-300 border-purple-500/20' :
                               'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
                             }`}>
-                              {item.categoryLabel}
+                              {t(item.category === 'metals' ? 'secondary.search.categoryMetals' : item.category === 'checks' ? 'secondary.search.categoryChecks' : item.category === 'official' ? 'secondary.search.categoryOfficial' : item.category === 'transfers' ? 'secondary.search.categoryTransfers' : 'secondary.search.categoryParallel')}
                             </span>
                             {matchedBy && matchedBy !== item.name && (
                               <span className="text-zinc-500 truncate max-w-[100px]">
-                                مطابق: {matchedBy}
+                                {t('secondary.search.matchedBy', { term: matchedBy })}
                               </span>
                             )}
                           </div>
 
                           <RateCell
-                            term={{ id: item.code, name: item.name, flag: item.flag }}
+                            term={{ id: item.code, name: itemName(item.code, item.name), flag: item.flag }}
                             rate={rate}
                             prevRate={prevRate}
                             trend={item.trend}
@@ -170,8 +172,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                   </div>
                 ) : (
                   <div className="py-8 text-center space-y-2">
-                    <p className="text-zinc-400 text-sm">لا توجد نتائج مطابقة لـ "{searchQuery}"</p>
-                    <p className="text-xs text-zinc-500">جرب البحث بكلمات أخرى مثل: ذهب، دولار، صكوك، يورو، فضة</p>
+                    <p className="text-zinc-400 text-sm">{t('secondary.search.noResults', { query: searchQuery })}</p>
+                    <p className="text-xs text-zinc-500">{t('secondary.search.tryOther')}</p>
                   </div>
                 )}
               </div>

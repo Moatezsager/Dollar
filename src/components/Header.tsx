@@ -1,6 +1,5 @@
 import React, { useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { format } from "date-fns";
 import {
   BookOpen,
   Download,
@@ -16,6 +15,7 @@ import {
   Clock,
 } from "lucide-react";
 import { ThemeToggle } from './ui/ThemeToggle';
+import { LanguageSwitcher, useI18n } from '../i18n';
 
 interface HeaderProps {
   showSectionNav: boolean;
@@ -60,6 +60,7 @@ export const Header: React.FC<HeaderProps> = ({
   isGeneratingPDF,
   setShowSettingsModal,
 }) => {
+  const { t, formatDateTime } = useI18n();
   const moreMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -86,7 +87,7 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="app-header sticky top-0 z-50 pt-safe border-b border-slate-800 bg-[#070b14]">
       <div className="header-inner max-w-7xl mx-auto px-3 sm:px-6 min-h-[64px] lg:min-h-[76px] py-2 flex items-center justify-between gap-2 sm:gap-4">
         {/* Site Title / Brand Bar */}
-        <a href="/" aria-label="مؤشر الدينار، الرئيسية"
+        <a href="/" aria-label={t('brand.home')}
           className="header-brand flex items-center gap-2 sm:gap-3 select-none min-w-0"
           onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -94,31 +95,31 @@ export const Header: React.FC<HeaderProps> = ({
             triggerHaptic(8);
             setCurrentPage('dashboard');
           }}
-          title="مؤشر الدينار | الرئيسية"
+          title={t('brand.home')}
         >
           {/* Logo */}
           <div className="header-logo w-9 h-9 sm:w-11 sm:h-11 rounded-lg bg-emerald-500/10 p-1 flex items-center justify-center shrink-0">
-            <img src="/icons/icon-192.png" alt="مؤشر الدينار" width="44" height="44" className="w-full h-full object-contain rounded-lg" />
+            <img src="/icons/icon-192.png" alt={t('brand.name')} width="44" height="44" className="w-full h-full object-contain rounded-lg" />
           </div>
 
           {/* Title & Subtitle */}
           <div className="flex flex-col min-w-0 justify-center">
             <h1 className="header-brand-title text-base sm:text-xl font-bold text-white leading-tight truncate">
-              مؤشر الدينار
+              {t('brand.name')}
             </h1>
             <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="brand-subtitle hidden sm:block text-xs text-zinc-400 font-medium truncate">أسعار العملات في ليبيا</span>
+              <span className="brand-subtitle hidden sm:block text-xs text-zinc-400 font-medium truncate">{t('brand.subtitle')}</span>
             </div>
           </div>
         </a>
         
         {showSectionNav && (
-          <nav aria-label="أقسام لوحة الأسعار" className="header-section-nav">
+          <nav aria-label={t('nav.sections')} className="header-section-nav">
             {[
-              ['rates-section', 'أسعار العملات'],
-              ['metals-grid', 'الذهب والمعادن'],
-              ['charts-section', 'التحليل'],
-              ['currency-converter-section', 'المحول'],
+              ['rates-section', t('nav.rates')],
+              ['metals-grid', t('nav.metals')],
+              ['charts-section', t('nav.analysis')],
+              ['currency-converter-section', t('nav.converter')],
             ].map(([id, label]) => (
               <a key={id} href={`#${id}`} onClick={event => {
                 if (id === 'charts-section' && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
@@ -133,6 +134,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Header Action Icons */}
         <div className="header-actions flex items-center gap-1 sm:gap-2 shrink-0">
           <div className="header-theme"><ThemeToggle /></div>
+          <LanguageSwitcher />
 
           <div className="header-primary-tools">
           {/* Smart Search Button */}
@@ -142,11 +144,11 @@ export const Header: React.FC<HeaderProps> = ({
               setShowSearchModal(!showSearchModal);
             }}
             className={`header-tool header-search inline-flex ${showSearchModal ? 'is-selected' : ''}`}
-            title="البحث الذكي في الأسعار"
-            aria-label="البحث الذكي"
+            title={t('header.searchTitle')}
+            aria-label={t('header.searchSmart')}
           >
             <Search className="w-4 h-4 shrink-0 text-emerald-400" />
-            <span className="header-search-label">بحث عن عملة</span>
+            <span className="header-search-label">{t('header.search')}</span>
           </button>
 
           {/* Refresh Button */}
@@ -156,8 +158,8 @@ export const Header: React.FC<HeaderProps> = ({
               fetchData(true);
             }}
             className="header-tool header-action-refresh inline-flex"
-            title="تحديث البيانات لحظياً"
-            aria-label="تحديث البيانات"
+            title={t('header.refreshTitle')}
+            aria-label={t('header.refresh')}
           >
             <RefreshCw className={`w-4 h-4 text-emerald-400 shrink-0 ${isRefreshing ? 'animate-spin' : ''}`} />
           </button>
@@ -171,8 +173,8 @@ export const Header: React.FC<HeaderProps> = ({
                 setShowMoreMenu(!showMoreMenu);
               }}
               className={`header-tool inline-flex ${showMoreMenu ? 'is-selected' : ''}`}
-              title="المزيد من الخيارات"
-              aria-label="المزيد من الخيارات"
+              title={t('header.moreOptions')}
+              aria-label={t('header.moreOptions')}
               aria-expanded={showMoreMenu}
               aria-controls="header-more-panel"
             >
@@ -187,18 +189,18 @@ export const Header: React.FC<HeaderProps> = ({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 10, scale: 0.95 }}
                   transition={{ duration: 0.18, ease: "easeOut" }}
-                  className="header-more-panel absolute left-0 top-full mt-2 w-72 max-w-[calc(100vw-24px)] max-h-[calc(100dvh-160px)] rounded-lg bg-[#0a0f1d] border border-white/10 shadow-lg p-2 z-50 overflow-y-auto overscroll-contain"
+                  className="header-more-panel absolute end-0 top-full mt-2 w-72 max-w-[calc(100vw-24px)] max-h-[calc(100dvh-160px)] rounded-lg bg-[#0a0f1d] border border-white/10 shadow-lg p-2 z-50 overflow-y-auto overscroll-contain"
                 >
                   <div className="flex flex-col gap-0.5">
                     <div className="header-menu-sync flex items-center gap-2 px-3 py-3 text-xs text-zinc-400" aria-live="polite">
                       <Clock className="w-4 h-4" aria-hidden="true" />
-                      <span>آخر مزامنة</span>
+                      <span>{t('header.lastSync')}</span>
                       <span className="font-mono text-slate-200" dir="ltr">
-                        {isRefreshing ? "جاري التحديث..." : (lastFetchTime ? format(lastFetchTime, "HH:mm:ss") : "...")}
+                        {isRefreshing ? t('header.updating') : (lastFetchTime ? formatDateTime(lastFetchTime, { dateStyle: undefined, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }) : '...')}
                       </span>
                     </div>
                     <div className="compact-theme items-center justify-between px-3 py-2 text-sm">
-                      <span>مظهر الواجهة</span>
+                      <span>{t('header.appearance')}</span>
                       <ThemeToggle />
                     </div>
                     {/* Guide item for Mobile */}
@@ -208,12 +210,12 @@ export const Header: React.FC<HeaderProps> = ({
                         setShowMoreMenu(false);
                         onOpenGuide();
                       }}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-right"
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-start"
                     >
                       <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
                         <BookOpen className="w-4 h-4" />
                       </div>
-                      <span className="font-semibold">الدليل الشامل للتطبيق</span>
+                      <span className="font-semibold">{t('header.guide')}</span>
                     </button>
 
                     {showInstallBanner && !isStandalone && (
@@ -222,12 +224,12 @@ export const Header: React.FC<HeaderProps> = ({
                           setShowMoreMenu(false);
                           handleInstall();
                         }}
-                        className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-right"
+                        className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-start"
                       >
                         <div className="w-8 h-8 rounded-lg bg-blue-500/15 border border-blue-500/20 text-blue-400 flex items-center justify-center shrink-0">
                           <Download className="w-4 h-4" />
                         </div>
-                        <span className="font-semibold">تثبيت التطبيق على هاتفك</span>
+                        <span className="font-semibold">{t('header.install')}</span>
                       </button>
                     )}
 
@@ -235,12 +237,12 @@ export const Header: React.FC<HeaderProps> = ({
                       id="export-pdf-btn"
                       onClick={handleOpenPdfModal}
                       disabled={isGeneratingPDF}
-                      className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-right ${isGeneratingPDF ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-start ${isGeneratingPDF ? 'opacity-50 cursor-not-allowed' : ''}`}
                     >
                       <div className="w-8 h-8 rounded-lg bg-blue-500/15 border border-blue-500/20 text-blue-400 flex items-center justify-center shrink-0">
                         <FileText className="w-4 h-4" />
                       </div>
-                      <span className="font-semibold">{isGeneratingPDF ? 'جاري التحميل...' : 'طباعة نشرة PDF'}</span>
+                      <span className="font-semibold">{isGeneratingPDF ? t('header.loading') : t('header.printPdf')}</span>
                     </button>
 
                     <button
@@ -249,12 +251,12 @@ export const Header: React.FC<HeaderProps> = ({
                         setShowMoreMenu(false);
                         handleShare();
                       }}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-right"
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-start"
                     >
                       <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
                         <Share2 className="w-4 h-4" />
                       </div>
-                      <span className="font-semibold">مشاركة التطبيق</span>
+                      <span className="font-semibold">{t('header.shareApp')}</span>
                     </button>
 
                     <button
@@ -263,12 +265,12 @@ export const Header: React.FC<HeaderProps> = ({
                         setShowMoreMenu(false);
                         setCurrentPage('api');
                       }}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-right"
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-start"
                     >
                       <div className="w-8 h-8 rounded-lg bg-purple-500/15 border border-purple-500/20 text-purple-400 flex items-center justify-center shrink-0">
                         <Code2 className="w-4 h-4" />
                       </div>
-                      <span className="font-semibold">بوابة المطورين (API)</span>
+                      <span className="font-semibold">{t('header.developers')}</span>
                     </button>
 
                     <div className="h-px bg-white/[0.08] my-1 mx-2" />
@@ -279,12 +281,12 @@ export const Header: React.FC<HeaderProps> = ({
                         setShowMoreMenu(false);
                         setCurrentPage('about');
                       }}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-right"
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-start"
                     >
                       <div className="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-500/20 text-cyan-400 flex items-center justify-center shrink-0">
                         <Info className="w-4 h-4" />
                       </div>
-                      <span className="font-semibold">عن المنصة</span>
+                      <span className="font-semibold">{t('header.about')}</span>
                     </button>
 
                     <button
@@ -293,12 +295,12 @@ export const Header: React.FC<HeaderProps> = ({
                         setShowMoreMenu(false);
                         setCurrentPage('contact');
                       }}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-right"
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-start"
                     >
                       <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
                         <Mail className="w-4 h-4" />
                       </div>
-                      <span className="font-semibold">اتصل بنا وملاحظاتك</span>
+                      <span className="font-semibold">{t('header.contact')}</span>
                     </button>
 
                     <div className="h-px bg-white/[0.08] my-1 mx-2" />
@@ -310,12 +312,12 @@ export const Header: React.FC<HeaderProps> = ({
                         setShowMoreMenu(false);
                         setShowSettingsModal(true);
                       }}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-right"
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-all w-full text-start"
                     >
                       <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-white/10 text-zinc-300 flex items-center justify-center shrink-0">
                         <Settings2 className="w-4 h-4" />
                       </div>
-                      <span className="font-semibold">الإعدادات والتنبيهات</span>
+                      <span className="font-semibold">{t('header.settings')}</span>
                     </button>
                   </div>
                 </motion.div>

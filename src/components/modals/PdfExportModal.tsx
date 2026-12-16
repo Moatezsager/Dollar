@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Coins, Printer, X } from 'lucide-react';
 import { Rates, CurrencyItem, METAL_IDS } from '../../types/rates';
 import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
+import { useI18n } from '../../i18n';
 
 interface PdfExportModalProps {
   showCurrencyModal: boolean;
@@ -36,6 +37,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
   selectedCurrencies, setSelectedCurrencies, selectedOfficialCurrencies, setSelectedOfficialCurrencies,
   rates, triggerHaptic, generatePDF,
 }) => {
+  const { t, dir, formatNumber, itemName } = useI18n();
   const [category, setCategory] = useState('all');
   const dialogRef = useDialogAccessibility(showCurrencyModal, () => setShowCurrencyModal(false));
   const available = configTerms.filter(c => c.id !== 'OFFICIAL_USD' && !staleCurrencies.has(c.id) &&
@@ -45,9 +47,9 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
   const selectedOfficial = official.filter(c => selectedOfficialCurrencies.includes(c.code)).map(c => c.code);
   const count = selectedParallel.length + selectedOfficial.length;
   const groups = [
-    { id: 'parallel', title: 'السوق الموازي', items: available.filter(c => !METAL_IDS.includes(c.id)).map(c => ({ code: c.id, name: c.name, flag: c.flag })), official: false },
-    { id: 'metals', title: 'الذهب والمعادن', items: available.filter(c => METAL_IDS.includes(c.id)).map(c => ({ code: c.id, name: c.name, flag: c.flag })), official: false },
-    { id: 'official', title: 'السوق الرسمي', items: official, official: true },
+    { id: 'parallel', title: t('secondary.common.parallelMarket'), items: available.filter(c => !METAL_IDS.includes(c.id)).map(c => ({ code: c.id, name: c.name, flag: c.flag })), official: false },
+    { id: 'metals', title: t('secondary.pdf.metalsGroup'), items: available.filter(c => METAL_IDS.includes(c.id)).map(c => ({ code: c.id, name: c.name, flag: c.flag })), official: false },
+    { id: 'official', title: t('rates.officialMarket'), items: official, official: true },
   ];
 
   if (!showCurrencyModal) return null;
@@ -87,23 +89,23 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
         @media (min-width: 540px) { .pdf-selection-filter { grid-template-columns: repeat(4, minmax(0, 1fr)); } .pdf-selection-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
         @media (max-height: 600px) { .pdf-selection-header { padding: 12px 16px; } .pdf-selection-header p { display: none; } .pdf-selection-footer { padding: 12px 16px; } }
       `}</style>
-      <div ref={dialogRef} className="pdf-selection" role="dialog" aria-modal="true" aria-labelledby="pdf-selection-title" tabIndex={-1} dir="rtl">
+      <div ref={dialogRef} className="pdf-selection" role="dialog" aria-modal="true" aria-labelledby="pdf-selection-title" tabIndex={-1} dir={dir}>
         <header className="pdf-selection-header">
-          <div><h2 id="pdf-selection-title">نشرة الأسعار</h2><p>العملات والمعادن التي ستظهر في النشرة</p></div>
-          <button className="pdf-selection-close" aria-label="إغلاق نافذة النشرة" title="إغلاق" onClick={() => setShowCurrencyModal(false)}><X size={20} aria-hidden="true" /></button>
+          <div><h2 id="pdf-selection-title">{t('secondary.pdf.title')}</h2><p>{t('secondary.pdf.subtitle')}</p></div>
+          <button className="pdf-selection-close" aria-label={t('secondary.pdf.close')} title={t('secondary.common.close')} onClick={() => setShowCurrencyModal(false)}><X size={20} aria-hidden="true" /></button>
         </header>
         <div className="pdf-selection-scroll">
-          <div className="pdf-selection-filter" role="group" aria-label="تصفية أصناف النشرة">
-            {[{ id: 'all', title: 'الكل' }, ...groups].map(group => <button key={group.id} aria-pressed={category === group.id} onClick={() => setCategory(group.id)}>{group.title}</button>)}
+          <div className="pdf-selection-filter" role="group" aria-label={t('secondary.pdf.filter')}>
+            {[{ id: 'all', title: t('secondary.common.all') }, ...groups].map(group => <button key={group.id} aria-pressed={category === group.id} onClick={() => setCategory(group.id)}>{group.title}</button>)}
           </div>
           <div className="pdf-selection-actions">
-            <button onClick={() => { setSelectedCurrencies(available.map(c => c.id)); setSelectedOfficialCurrencies(official.map(c => c.code)); }}>تحديد الكل</button>
-            <button onClick={() => { setSelectedCurrencies([]); setSelectedOfficialCurrencies([]); }}>إلغاء التحديد</button>
+            <button onClick={() => { setSelectedCurrencies(available.map(c => c.id)); setSelectedOfficialCurrencies(official.map(c => c.code)); }}>{t('secondary.pdf.selectAll')}</button>
+            <button onClick={() => { setSelectedCurrencies([]); setSelectedOfficialCurrencies([]); }}>{t('secondary.pdf.clearSelection')}</button>
           </div>
           {groups.filter(group => category === 'all' || category === group.id).map(group => (
             <fieldset className="pdf-selection-group" key={group.id}>
               <legend>{group.title}</legend>
-              {group.items.length === 0 ? <p className="pdf-selection-empty">لا توجد أسعار متاحة في هذا القسم.</p> :
+              {group.items.length === 0 ? <p className="pdf-selection-empty">{t('secondary.pdf.emptyGroup')}</p> :
                 <div className="pdf-selection-grid">{group.items.map(item => {
                   const selected = group.official ? selectedOfficialCurrencies : selectedCurrencies;
                   const checked = selected.includes(item.code);
@@ -116,7 +118,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
                         if (group.official) setSelectedOfficialCurrencies(update); else setSelectedCurrencies(update);
                       }} />
                       <PdfFlagIcon flagCode={item.flag} size={22} />
-                      <span><strong>{item.name}</strong><small><bdi>{price?.toFixed(group.official ? 3 : 2)}</bdi> د.ل</small></span>
+                      <span><strong>{itemName(item.code, item.name)}</strong><small><bdi>{price?.toFixed(group.official ? 3 : 2)}</bdi> {t('common.lyd')}</small></span>
                     </label>
                   );
                 })}</div>}
@@ -124,9 +126,9 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
           ))}
         </div>
         <footer className="pdf-selection-footer">
-          <p>الأسعار بالدينار الليبي. ستفتح نافذة طباعة المتصفح، ومنها يمكنك حفظ النشرة بصيغة PDF. هذه نشرة المنصة، وليست وثيقة اعتماد رسمية.</p>
-          <div><span role="status">{count} صنف محدد</span><button className="pdf-selection-print" disabled={count === 0}
-            onClick={() => generatePDF(selectedParallel, selectedOfficial)}><Printer size={18} aria-hidden="true" />طباعة / PDF</button></div>
+          <p>{t('secondary.pdf.note')}</p>
+          <div><span role="status">{t('secondary.pdf.selectedCount', { count: formatNumber(count) })}</span><button className="pdf-selection-print" disabled={count === 0}
+            onClick={() => generatePDF(selectedParallel, selectedOfficial)}><Printer size={18} aria-hidden="true" />{t('secondary.pdf.printPdf')}</button></div>
         </footer>
       </div>
     </div>

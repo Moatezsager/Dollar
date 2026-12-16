@@ -6,7 +6,8 @@ import { decodeData } from "../utils/security";
 import { processIncomingVersion } from "../utils/autoUpdater";
 import { logErrorToServer } from "../utils/logger";
 import { enablePush, disablePush, syncPushSubscription } from "../utils/pushNotifications";
-import { DEFAULT_PRICE_THRESHOLD, IN_APP_DIGEST_INTERVAL, priceChanges, priceDigest, isQuietTime } from "../../shared/notifications";
+import { DEFAULT_PRICE_THRESHOLD, IN_APP_DIGEST_INTERVAL, priceChanges, isQuietTime } from "../../shared/notifications";
+import { useI18n } from "../i18n";
 import { libyaDayKey, mergeHistoryPoints, retainedHistoryDay } from '../utils/rateHistory';
 
 interface UseRatesDataOptions {
@@ -14,6 +15,7 @@ interface UseRatesDataOptions {
 }
 
 export function useRatesData(options?: UseRatesDataOptions) {
+  const { t, itemName } = useI18n();
   const [rates, setRates] = useState<Rates | null>(null);
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [loading, setLoading] = useState(true);
@@ -129,7 +131,7 @@ export function useRatesData(options?: UseRatesDataOptions) {
   useEffect(() => {
     let active = true;
     syncPushSubscription().then(enabled => { if (active) setNotificationsEnabled(enabled); }).catch(() => {
-      if (active) setNotificationError('تعذر مزامنة اشتراك الإشعارات. يمكنك إعادة التفعيل من هنا.');
+      if (active) setNotificationError(t('hook.notifSyncError'));
     });
     const checkPermission = () => {
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted') setNotificationsEnabled(false);
@@ -163,8 +165,9 @@ export function useRatesData(options?: UseRatesDataOptions) {
       digestSnapshot.current = null;
       if (!changes.length || !inAppRef.current || document.visibilityState !== 'visible') return;
       if (Date.now() - (Number(safeStorage.getItem('last_inapp_digest')) || 0) < IN_APP_DIGEST_INTERVAL) return;
-      const digest = priceDigest(changes);
-      addToast(digest.title, digest.body, 'info');
+      const body = changes.slice(0, 3).map(c => `${itemName(c.code, c.name)} ${t(c.market === 'official' ? 'hook.official' : 'hook.parallel')}: ${c.newPrice.toFixed(c.market === 'official' ? 4 : 2)} ${t('common.lyd')}`).join(' · ')
+        + (changes.length > 3 ? ` · ${t('hook.digestMore', { count: changes.length - 3 })}` : '');
+      addToast(t('hook.digestTitle'), body, 'info');
       safeStorage.setItem('last_inapp_digest', String(Date.now()));
       if (!isQuietTime()) options?.playNotificationSound?.(changes[0].newPrice > changes[0].oldPrice ? 'up' : 'down');
     }, Math.max(10000, IN_APP_DIGEST_INTERVAL - (Date.now() - lastDigest)));
@@ -280,7 +283,7 @@ export function useRatesData(options?: UseRatesDataOptions) {
           logErrorToServer(error, "useRatesData: fetchData");
         }
         if (forceRefresh) {
-          addToast("خطأ في التحديث", "تعذر الاتصال بالخادم، يرجى المحاولة لاحقاً", "info");
+          addToast(t('hook.updateError'), t('hook.serverError'), "info");
         }
       }
     } finally {
@@ -295,7 +298,7 @@ export function useRatesData(options?: UseRatesDataOptions) {
     try {
       await enablePush();
       setNotificationsEnabled(true);
-    } catch (error: any) { setNotificationError(error.message || 'تعذر تفعيل الإشعارات.'); }
+    } catch (error: any) { setNotificationError(t('hook.notifEnableError')); }
     finally { setNotificationBusy(false); }
   };
 
@@ -305,7 +308,7 @@ export function useRatesData(options?: UseRatesDataOptions) {
     try { await disablePush(); setNotificationsEnabled(false); }
     catch (error: any) {
       if (safeStorage.getItem('pushEnabled') === 'false') setNotificationsEnabled(false);
-      setNotificationError(error.message || 'تعذر إيقاف الإشعارات.');
+      setNotificationError(t('hook.notifDisableError'));
     } finally { setNotificationBusy(false); }
   };
 

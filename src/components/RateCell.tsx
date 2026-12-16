@@ -2,9 +2,7 @@ import React from 'react';
 import { ArrowDownRight, ArrowUpRight, Clock, Share2 } from 'lucide-react';
 import { FlagIcon } from './FlagIcon';
 import { usePriceFlash } from '../hooks/usePriceFlash';
-import { formatDistanceToNow } from 'date-fns';
-import { ar } from 'date-fns/locale';
-import { formatLibyaDate } from '../utils/rateHistory';
+import { useI18n } from '../i18n';
 
 interface RateCellProps {
   key?: string | number | null;
@@ -20,35 +18,13 @@ interface RateCellProps {
   onShare?: (e: React.MouseEvent) => void;
 }
 
-const cleanArabicDistance = (rawStr: string) => {
-  if (!rawStr) return 'منذ قليل';
-  let cleaned = rawStr.replace(/تقريباً|تقريبا|حوالي/g, '').replace(/\s+/g, ' ').trim();
-  if (cleaned && !cleaned.startsWith('منذ')) {
-    cleaned = `منذ ${cleaned}`;
-  }
-  return cleaned || 'منذ قليل';
-};
 
-const getSubLabel = (id: string, name: string) => {
-  if (id.includes('GOLD_SCRAP_18')) return 'عيار 18 كسر';
-  if (id.includes('GOLD_SCRAP_21')) return 'عيار 21 كسر';
-  if (id.includes('GOLD_SCRAP_24')) return 'عيار 24 كسر';
-  if (id.includes('GOLD_INGOT')) return 'سبيكة ذهب';
-  if (id === 'GOLD_OUNCE_24') return 'وزن 31.10 جرام';
-  if (id.includes('GOLD_LIRA')) return 'وزن 8 جرام';
-  if (id === 'SILVER_BAR') return 'سبائك فضة';
-  if (id.includes('SILVER')) return 'فضة نقية';
-  if (id === 'USD') return 'دولار أمريكي';
-  if (id === 'EUR') return 'يورو أوروبي';
-  if (id === 'GBP') return 'جنيه إسترليني';
-  if (id === 'TRY') return 'ليرة تركية';
-  if (id === 'EGP') return 'جنيه مصري';
-  if (id === 'TND') return 'دينار تونسي';
-  if (id === 'AED') return 'درهم إماراتي';
-  if (id === 'SAR') return 'ريال سعودي';
-  if (id === 'CHF') return 'فرنك سويسري';
-  if (id === 'CAD') return 'دولار كندي';
-  if (id === 'JOD') return 'دينار أردني';
+const getSubLabel = (id: string, t: (k: string) => string) => {
+  const exact = ['GOLD_SCRAP_18','GOLD_SCRAP_21','GOLD_SCRAP_24','GOLD_OUNCE_24','SILVER_BAR','USD','EUR','GBP','TRY','EGP','TND','AED','SAR','CHF','CAD','JOD'];
+  if (exact.includes(id)) return t(`sub.${id}`);
+  if (id.includes('GOLD_INGOT')) return t('sub.GOLD_INGOT');
+  if (id.includes('GOLD_LIRA')) return t('sub.GOLD_LIRA');
+  if (id.includes('SILVER')) return t('sub.SILVER');
   return id.replace(/_/g, ' ');
 };
 
@@ -63,6 +39,7 @@ export const RateCell = ({
   onClick,
   onShare
 }: RateCellProps) => {
+  const { t, itemName, relativeTime, formatDateTime } = useI18n();
   const flash = usePriceFlash(decimals === 4 ? Number(rate.toFixed(4)) : rate);
   const rawDiff = prevRate > 0 ? (decimals === 4 ? (Math.round(rate * 10000) - Math.round(prevRate * 10000)) / 10000 : rate - prevRate) : 0;
   const threshold = decimals === 4 ? 0.00005 : 0.005;
@@ -85,7 +62,8 @@ export const RateCell = ({
     ? 'text-rose-400'
     : 'text-white';
 
-  const subLabel = getSubLabel(term.id, term.name);
+  const subLabel = getSubLabel(term.id, t);
+  const displayName = itemName(term.id, term.name);
   const isGoldOrSilver = term.id.includes('GOLD') || term.id.includes('SILVER') || term.id.includes('METAL');
 
   return (
@@ -93,7 +71,7 @@ export const RateCell = ({
       role="button"
       tabIndex={0}
       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } }}
-      aria-label={`${term.name}، ${rate > 0 ? rate.toFixed(decimals) + ' دينار ليبي' : 'السعر غير متاح'}، عرض التفاصيل`}
+      aria-label={t('rate.viewDetails', { name: displayName, price: rate > 0 ? `${rate.toFixed(decimals)} ${t('rate.lydFull')}` : t('rate.priceUnavailable') })}
       onClick={onClick}
       className={`rate-card bg-[#0c1322] hover:bg-[#101a2e] border border-slate-800/90 hover:border-slate-700/90 rounded-2xl p-4 sm:p-5 min-h-[160px] sm:min-h-[190px] flex flex-col justify-between cursor-pointer transition-all duration-200 shadow-sm hover:shadow-lg active:scale-[0.98] select-none relative group overflow-hidden ${
         flash === 'up' 
@@ -110,7 +88,7 @@ export const RateCell = ({
           </div>
           <div className="flex flex-col min-w-0 flex-1 justify-center">
             <span className="text-sm sm:text-base font-black text-white tracking-tight leading-snug break-normal">
-              {term.name}
+              {displayName}
             </span>
             <span className="text-xs text-slate-400 font-semibold leading-tight mt-0.5 truncate">
               {subLabel}
@@ -125,7 +103,7 @@ export const RateCell = ({
           <span className={`text-2xl sm:text-3xl font-black font-mono tabular-nums ${priceColor}`}>
             {rate > 0 ? rate.toFixed(decimals) : '—'}
           </span>
-          <span className="text-xs font-semibold text-slate-400">د.ل</span>
+          <span className="text-xs font-semibold text-slate-400">{t('common.lyd')}</span>
         </div>
         <div className="shrink-0 pt-0.5">
           {isChange ? (
@@ -139,7 +117,7 @@ export const RateCell = ({
             </span>
           ) : (
             <span className="inline-flex items-center text-xs font-mono font-semibold text-slate-200 bg-slate-800/90 px-2.5 py-1 rounded-lg border border-white/10 shadow-sm">
-              مستقر
+              {t('common.stable')}
             </span>
           )}
         </div>
@@ -147,20 +125,20 @@ export const RateCell = ({
 
       <div className="rate-footer pt-2.5 border-t border-white/[0.07] flex flex-col gap-1 text-xs text-slate-400">
         <div className="flex items-center justify-between gap-1">
-          <span className="text-slate-400 font-sans">السابق:</span>
+          <span className="text-slate-400 font-sans">{t('common.previous')}</span>
           <span dir="ltr" className="text-slate-200 font-bold">{prevRate > 0 ? prevRate.toFixed(decimals) : '—'}</span>
         </div>
         {lastChangedDate && Number.isFinite(Date.parse(lastChangedDate)) && (
           <div className="flex items-center gap-1.5 text-slate-400 font-sans truncate text-[11px] sm:text-xs">
             <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span className="truncate">{decimals === 4 ? formatLibyaDate(lastChangedDate) : cleanArabicDistance(formatDistanceToNow(new Date(lastChangedDate), { addSuffix: true, locale: ar }))}</span>
+            <span className="truncate">{decimals === 4 ? formatDateTime(lastChangedDate) : relativeTime(lastChangedDate)}</span>
           </div>
         )}
       </div>
       {onShare && rate > 0 && (
-        <button type="button" aria-label={`مشاركة صورة سعر ${term.name}`} title="مشاركة صورة السعر"
+        <button type="button" aria-label={t('rate.shareImage', { name: displayName })} title={t('rate.shareImageTitle')}
           onClick={onShare}
-          className="absolute top-2 left-2 w-9 h-9 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 flex items-center justify-center">
+          className="absolute top-2 end-2 w-9 h-9 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 flex items-center justify-center">
           <Share2 className="w-4 h-4" aria-hidden="true" />
         </button>
       )}

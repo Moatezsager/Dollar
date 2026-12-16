@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { ArrowLeftRight, ArrowUpDown, ChevronDown } from "lucide-react";
 import { METAL_IDS } from "../types/rates";
 import { detectCurrency } from "../utils/detectCurrency";
+import { useI18n } from "../i18n";
 
 interface CurrencyConverterSectionProps {
   activeTab: string;
@@ -33,6 +34,7 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
   officialAmount,
   triggerHaptic,
 }) => {
+  const { t, itemName } = useI18n();
   return (
     <section id="currency-converter-section" className={`converter-section ${activeTab === 'converter' ? '' : 'hidden md:block'}`}>
       <div className="relative max-w-4xl mx-auto">
@@ -41,8 +43,8 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
             <ArrowLeftRight className="w-6 h-6" />
           </div>
           <div>
-            <h3>المحول الذكي</h3>
-            <p>السوق الموازي والمصرف المركزي</p>
+            <h3>{t('secondary.converter.title')}</h3>
+            <p>{t('secondary.converter.subtitle')}</p>
           </div>
         </div>
 
@@ -52,12 +54,12 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
             <div className="converter-source-fields">
               <div className="min-w-0">
                 <label htmlFor="converter-currency">
-                  اختر العملة
+                  {t('secondary.converter.chooseCurrency')}
                 </label>
                 <div className="relative">
                   <select 
                     id="converter-currency"
-                    aria-label="عملة التحويل"
+                    aria-label={t('secondary.converter.currencyLabel')}
                     value={convCurrency}
                     onChange={(e) => {
                       setConvCurrency(e.target.value);
@@ -68,8 +70,8 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
                     }}
                     className="converter-select"
                   >
-                    {configTerms.filter(t => !METAL_IDS.includes(t.id) && t.id !== "OFFICIAL_USD").map(t => (
-                      <option key={t.id} value={t.id}>{t.name}</option>
+                    {configTerms.filter(term => !METAL_IDS.includes(term.id) && term.id !== "OFFICIAL_USD").map(term => (
+                      <option key={term.id} value={term.id}>{itemName(term.id, term.name)}</option>
                     ))}
                   </select>
                   <ChevronDown aria-hidden="true" className="converter-select-chevron" />
@@ -78,7 +80,7 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
 
               <div className="min-w-0">
                 <label htmlFor="converter-foreign">
-                  المبلغ بالعملة الأجنبية
+                  {t('secondary.common.foreignAmount')}
                 </label>
                 <motion.input 
                   transition={{ type: "spring", stiffness: 400, damping: 25 }}
@@ -86,7 +88,7 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
                   type="text"
                   inputMode="decimal"
                   dir="ltr"
-                  aria-label="المبلغ بالعملة الأجنبية"
+                  aria-label={t('secondary.common.foreignAmount')}
                   value={convActiveField === 'top' ? convInputValue : (topAmount !== null && topAmount !== 0 ? (topAmount % 1 === 0 ? topAmount : topAmount.toFixed(2)) : '')}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -106,8 +108,8 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
 
           <div className="converter-divider">
             <motion.button
-              aria-label="إدخال القيمة بالدينار"
-              title="إدخال القيمة بالدينار"
+              aria-label={t('secondary.converter.enterInDinar')}
+              title={t('secondary.converter.enterInDinar')}
               whileTap={{ scale: 0.98 }}
               transition={{ type: "spring", stiffness: 300, damping: 20 }}
               onClick={() => {
@@ -125,20 +127,20 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
             <div>
               <div className="converter-results-heading">
                 <h4>
-                  القيمة بالدينار الليبي (LYD)
+                  {t('secondary.converter.valueInLydCode')}
                 </h4>
               </div>
 
               <div className="converter-result-fields">
                 <div className="converter-market converter-market-parallel">
-                  <label htmlFor="converter-parallel">السوق الموازي</label>
+                  <label htmlFor="converter-parallel">{t('secondary.common.parallelMarket')}</label>
                   <div className="converter-value" dir="ltr">
                     <span>LYD</span>
                     <motion.input
                       id="converter-parallel"
                       inputMode="decimal"
                       step="any"
-                      aria-label="المبلغ بالدينار في السوق الموازي"
+                      aria-label={t('secondary.converter.parallelAmount')}
                       type="number"
                       value={convActiveField === 'parallel' ? convInputValue : (parallelAmount !== null && parallelAmount !== 0 ? (parallelAmount % 1 === 0 ? parallelAmount : parallelAmount.toFixed(2)) : '')}
                       onChange={(e) => {
@@ -152,14 +154,14 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
                 </div>
 
                 <div className="converter-market converter-market-official">
-                  <label htmlFor="converter-official">السعر الرسمي</label>
+                  <label htmlFor="converter-official">{t('secondary.common.officialRate')}</label>
                   <div className="converter-value" dir="ltr">
                     <span>LYD</span>
                     <motion.input
                       id="converter-official"
                       inputMode="decimal"
                       step="any"
-                      aria-label="المبلغ بالدينار بالسعر الرسمي"
+                      aria-label={t('secondary.converter.officialAmount')}
                       type="number"
                       value={convActiveField === 'official' ? convInputValue : (officialAmount !== null && officialAmount !== 0 ? (officialAmount % 1 === 0 ? officialAmount : officialAmount.toFixed(2)) : '')}
                       onChange={(e) => {
@@ -175,10 +177,10 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
               {(parallelAmount === null || officialAmount === null) && (
                 <p role="status" className="converter-missing-rate">
                   {officialAmount === null && parallelAmount !== null
-                    ? 'لا يوجد سعر رسمي لهذا الصنف، فتظهر قيمة السوق الموازي فقط.'
+                    ? t('secondary.converter.noOfficial')
                     : parallelAmount === null && officialAmount !== null
-                      ? 'لا يوجد سعر موازٍ متاح لهذا الصنف حاليًا.'
-                      : 'لا يوجد سعر متاح لهذا الصنف حاليًا.'}
+                      ? t('secondary.converter.noParallel')
+                      : t('secondary.converter.noRate')}
                 </p>
               )}
             </div>

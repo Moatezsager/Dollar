@@ -1,6 +1,7 @@
 import React, { forwardRef } from 'react';
 import { Rates, CurrencyItem, METAL_IDS } from '../types/rates';
 import { PdfFlagIcon } from './modals/PdfExportModal';
+import { useI18n } from '../i18n';
 
 interface PrintableBulletinProps {
   rates: Rates | null;
@@ -20,24 +21,26 @@ const isPrice = (value: unknown): value is number => typeof value === 'number' &
 export const PrintableBulletin = forwardRef<HTMLDivElement, PrintableBulletinProps>(({
   rates, configTerms, staleCurrencies, officialCurrencyList, selectedCurrencies, selectedOfficialCurrencies,
 }, ref) => {
+  const { dir, locale, t, itemName, formatNumber } = useI18n();
   const parallel = configTerms.filter(c => c.id !== 'OFFICIAL_USD' && selectedCurrencies.includes(c.id) &&
     !staleCurrencies.has(c.id) && isPrice(rates?.parallel[c.id]));
   const official = officialCurrencyList.filter(c => selectedOfficialCurrencies.includes(c.code) && isPrice(rates?.official[c.code]));
   const groups = [
-    { id: 'parallel', title: 'عملات السوق الموازي', unit: 'لكل وحدة من العملة', official: false,
-      items: parallel.filter(c => !METAL_IDS.includes(c.id)).map(c => ({ code: c.id, name: c.name, flag: c.flag })) },
-    { id: 'metals', title: 'الذهب والمعادن', unit: 'حسب وحدة الصنف المبينة', official: false,
-      items: parallel.filter(c => METAL_IDS.includes(c.id)).map(c => ({ code: c.id, name: c.name, flag: c.flag })) },
-    { id: 'official', title: 'أسعار الصرف الرسمية', unit: 'الأسعار المنسوبة إلى مصرف ليبيا المركزي', official: true, items: official },
+    { id: 'parallel', title: t('legal.bulletin.parallelTitle'), unit: t('legal.bulletin.parallelUnit'), official: false,
+      items: parallel.filter(c => !METAL_IDS.includes(c.id)).map(c => ({ code: c.id, name: itemName(c.id, c.name), flag: c.flag })) },
+    { id: 'metals', title: t('legal.bulletin.metalsTitle'), unit: t('legal.bulletin.metalsUnit'), official: false,
+      items: parallel.filter(c => METAL_IDS.includes(c.id)).map(c => ({ code: c.id, name: itemName(c.id, c.name), flag: c.flag })) },
+    { id: 'official', title: t('legal.bulletin.officialTitle'), unit: t('legal.bulletin.officialUnit'), official: true,
+      items: official.map(c => ({ ...c, name: itemName(c.code, c.name) })) },
   ];
-  const dateFormatter = new Intl.DateTimeFormat('ar-LY', {
+  const dateFormatter = new Intl.DateTimeFormat(locale, {
     timeZone: 'Africa/Tripoli', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
   });
   const updated = rates?.lastUpdated ? new Date(rates.lastUpdated) : null;
-  const updatedLabel = updated && Number.isFinite(updated.getTime()) ? dateFormatter.format(updated) : 'وقت التحديث غير متاح';
+  const updatedLabel = updated && Number.isFinite(updated.getTime()) ? dateFormatter.format(updated) : t('legal.bulletin.updatedUnavailable');
 
   return (
-    <div id="pdf-report-container" ref={ref} className="pdf-bulletin" dir="rtl">
+    <div id="pdf-report-container" ref={ref} className="pdf-bulletin" dir={dir}>
       <style>{`
         #pdf-report-container.pdf-bulletin { position: absolute; top: -9999px; left: -9999px; width: 210mm; padding: 12mm; opacity: 0; pointer-events: none; background: #fff; color: #17262e; font-family: 'Cairo', Arial, sans-serif; font-size: 11px; line-height: 1.7; letter-spacing: 0; box-sizing: border-box; }
         .pdf-bulletin-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; border-bottom: 2px solid #047857; padding-bottom: 16px; margin-bottom: 16px; }
@@ -55,7 +58,7 @@ export const PrintableBulletin = forwardRef<HTMLDivElement, PrintableBulletinPro
         .pdf-bulletin table { width: 100%; border-collapse: collapse; table-layout: fixed; }
         .pdf-bulletin th { background: #e9eef0; font-size: 10px; font-weight: 700; }
         .pdf-bulletin th, .pdf-bulletin td { padding: 8px 6px; border-bottom: 1px solid #cad4d9; text-align: center; vertical-align: middle; overflow-wrap: anywhere; }
-        .pdf-bulletin th:first-child, .pdf-bulletin td:first-child { width: 30%; text-align: right; }
+        .pdf-bulletin th:first-child, .pdf-bulletin td:first-child { width: 30%; text-align: start; }
         .pdf-bulletin td:first-child > div { display: flex; align-items: center; gap: 8px; }
         .pdf-bulletin td:first-child strong { font-size: 11px; font-weight: 600; }
         .pdf-bulletin td:first-child small { display: block; color: #52656f; font-size: 9px; }
@@ -79,19 +82,19 @@ export const PrintableBulletin = forwardRef<HTMLDivElement, PrintableBulletinPro
         }
       `}</style>
       <header className="pdf-bulletin-header">
-        <div className="pdf-bulletin-brand"><img src="/logo.png" alt="" /><div><h1>مؤشر الدينار</h1><p>نشرة أسعار العملات والمعادن · ليبيا</p></div></div>
+        <div className="pdf-bulletin-brand"><img src="/logo.png" alt="" /><div><h1>{t('legal.bulletin.brand')}</h1><p>{t('legal.bulletin.subtitle')}</p></div></div>
         <div className="pdf-bulletin-meta">
-          <div>إعداد النسخة: <strong>{dateFormatter.format(new Date())}</strong></div>
-          <div>تحديث البيانات: <strong>{updatedLabel}</strong></div>
-          <div>الأوقات بتوقيت طرابلس · الأسعار بالدينار الليبي</div>
+          <div>{t('legal.bulletin.preparedAt')} <strong>{dateFormatter.format(new Date())}</strong></div>
+          <div>{t('legal.bulletin.dataUpdated')} <strong>{updatedLabel}</strong></div>
+          <div>{t('legal.bulletin.metaNote')}</div>
         </div>
       </header>
-      <div className="pdf-bulletin-summary"><strong>نشرة الأسعار</strong><span>{parallel.length + official.length} صنف · مقارنة بالقراءة السابقة المتاحة</span></div>
+      <div className="pdf-bulletin-summary"><strong>{t('legal.bulletin.summaryTitle')}</strong><span>{t('legal.bulletin.summaryNote', { count: formatNumber(parallel.length + official.length) })}</span></div>
       {groups.filter(group => group.items.length > 0).map(group => (
         <section className="pdf-bulletin-section" key={group.id} data-market={group.id}>
-          <h2>{group.title}</h2><p>{group.unit} · {group.items.length} صنف</p>
+          <h2>{group.title}</h2><p>{t('legal.bulletin.groupNote', { unit: group.unit, count: formatNumber(group.items.length) })}</p>
           <table>
-            <thead><tr><th scope="col">العملة / الصنف</th><th scope="col">السعر الحالي</th><th scope="col">السعر السابق</th><th scope="col">التغير</th><th scope="col">التغير %</th><th scope="col">الحركة</th></tr></thead>
+            <thead><tr><th scope="col">{t('legal.bulletin.colItem')}</th><th scope="col">{t('legal.bulletin.colCurrent')}</th><th scope="col">{t('legal.bulletin.colPrevious')}</th><th scope="col">{t('legal.bulletin.colChange')}</th><th scope="col">{t('legal.bulletin.colChangePct')}</th><th scope="col">{t('legal.bulletin.colMovement')}</th></tr></thead>
             <tbody>{group.items.map(item => {
               const price = (group.official ? rates?.official[item.code] : rates?.parallel[item.code]) as number;
               const previous = group.official ? rates?.previousOfficial?.[item.code] : rates?.previousParallel?.[item.code];
@@ -100,28 +103,28 @@ export const PrintableBulletin = forwardRef<HTMLDivElement, PrintableBulletinPro
               const decimals = group.official ? 4 : 2;
               const changed = difference !== null && Math.abs(difference) >= .5 * Math.pow(10, -decimals);
               const tone = changed ? difference! > 0 ? 'pdf-up' : 'pdf-down' : '';
-              const unit = group.id === 'metals' ? item.code.includes('LIRA') || item.code.includes('MUJARA') ? 'قطعة' : 'جرام' : item.code;
+              const unit = group.id === 'metals' ? item.code.includes('LIRA') || item.code.includes('MUJARA') ? t('legal.bulletin.unitPiece') : t('legal.bulletin.unitGram') : item.code;
               return (
                 <tr key={item.code} data-code={item.code}>
                   <td><div><PdfFlagIcon flagCode={item.flag} size={16} /><span><strong>{item.name}</strong><small>{unit}</small></span></div></td>
-                  <td className="pdf-number pdf-current">{price.toFixed(decimals)}</td>
-                  <td className="pdf-number">{hasPrevious ? previous.toFixed(decimals) : '—'}</td>
-                  <td className={`pdf-number ${tone}`}>{difference === null ? '—' : changed ? `${difference > 0 ? '+' : ''}${difference.toFixed(decimals)}` : (0).toFixed(decimals)}</td>
-                  <td className={`pdf-number ${tone}`}>{difference === null ? '—' : changed ? `${difference > 0 ? '+' : ''}${(difference / previous! * 100).toFixed(group.official ? 4 : 2)}%` : '0.00%'}</td>
-                  <td className={tone}>{difference === null ? 'غير متاح' : changed ? difference > 0 ? 'ارتفاع ↑' : 'انخفاض ↓' : 'مستقر'}</td>
+                  <td className="pdf-number pdf-current">{formatNumber(price, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}</td>
+                  <td className="pdf-number">{hasPrevious ? formatNumber(previous, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) : '—'}</td>
+                  <td className={`pdf-number ${tone}`}>{difference === null ? '—' : formatNumber(changed ? difference : 0, { minimumFractionDigits: decimals, maximumFractionDigits: decimals, signDisplay: 'exceptZero' })}</td>
+                  <td className={`pdf-number ${tone}`}>{difference === null ? '—' : `${formatNumber(changed ? difference / previous! * 100 : 0, { minimumFractionDigits: group.official ? 4 : 2, maximumFractionDigits: group.official ? 4 : 2, signDisplay: 'exceptZero' })}%`}</td>
+                  <td className={tone}>{difference === null ? t('legal.bulletin.unavailable') : changed ? difference > 0 ? t('legal.bulletin.rising') : t('legal.bulletin.falling') : t('legal.bulletin.stable')}</td>
                 </tr>
               );
             })}</tbody>
           </table>
         </section>
       ))}
-      {parallel.length + official.length === 0 && <p>لا تتوفر أسعار للأصناف المختارة حاليًا.</p>}
+      {parallel.length + official.length === 0 && <p>{t('legal.bulletin.empty')}</p>}
       <div className="pdf-bulletin-notes">
-        <p><strong>مصادر البيانات:</strong> أسعار السوق الموازي والمعادن من المصادر التي تعتمدها المنصة، والأسعار الرسمية من البيانات المنسوبة إلى مصرف ليبيا المركزي. المنصة مستقلة ولا تمثل المصرف أو جهة حكومية.</p>
-        <p>الأسعار مرجع للمقارنة، وليست عرض بيع أو شراء. قد تختلف بحسب المكان والمبلغ وطريقة الدفع. قد تتأخر البيانات؛ وقت إعداد النسخة ليس وقت آخر تداول في السوق.</p>
-        <p>المقارنة بالقراءة السابقة المتاحة، وليست بالضرورة مقارنة يومية. الرمز «—» يعني عدم توفر قراءة سابقة. الأصناف التي لا يتوفر سعرها وقت إعداد النشرة لا تُدرج.</p>
+        <p><strong>{t('legal.bulletin.sourcesLabel')}</strong> {t('legal.bulletin.sourcesText')}</p>
+        <p>{t('legal.bulletin.notesP2')}</p>
+        <p>{t('legal.bulletin.notesP3')}</p>
       </div>
-      <footer className="pdf-bulletin-footer"><span>مؤشر الدينار · Dollar Price</span><span>{typeof window !== 'undefined' ? window.location.host : ''}</span><span>نشرة معلومات · ليست وثيقة اعتماد رسمية</span></footer>
+      <footer className="pdf-bulletin-footer"><span>{t('legal.bulletin.footerBrand')}</span><span>{typeof window !== 'undefined' ? window.location.host : ''}</span><span>{t('legal.bulletin.footerNote')}</span></footer>
     </div>
   );
 });

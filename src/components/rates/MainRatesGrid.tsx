@@ -13,14 +13,13 @@ import {
   ChartNoAxesCombined,
   WifiOff,
 } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
-import { ar } from "date-fns/locale";
 import { Rates, CurrencyItem, HistoryPoint, METAL_IDS } from "../../types/rates";
 import { FlagIcon } from "../FlagIcon";
 import { RateCell } from "../RateCell";
 import { formatLibyaDate } from '../../utils/rateHistory';
 import { RateSkeleton } from "../ui/RateSkeleton";
 import { CashChecksSpreadSummary } from './CashChecksSpreadSummary';
+import { useI18n } from '../../i18n';
 const UsdChartPlot = lazyRetry(() => import('../charts/UsdChartPlot').then(module => ({ default: module.UsdChartPlot })));
 
 const chartClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -78,41 +77,10 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
   toggleSection,
   setSelectedRate,
 }) => {
+  const { t, itemName, relativeTime } = useI18n();
   const [chartTimeframe, setChartTimeframe] = useState<'today' | 'week' | 'month'>('today');
   const fillId = useId();
 
-  const cleanArabicDistance = (rawStr: string) => {
-    if (!rawStr) return 'منذ قليل';
-    let cleaned = rawStr.replace(/تقريباً|تقريبا|حوالي/g, '').replace(/\s+/g, ' ').trim();
-    if (cleaned && !cleaned.startsWith('منذ')) {
-      cleaned = `منذ ${cleaned}`;
-    }
-    return cleaned || 'منذ قليل';
-  };
-
-  const getShortTimeAgo = (dateStr?: string) => {
-    if (!dateStr) return 'غير متاح';
-    try {
-      const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return 'غير متاح';
-      const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
-      if (diffSec < 45) return `منذ ${diffSec < 5 ? 'ثوانٍ' : `${diffSec} ث`}`;
-      const diffMin = Math.floor(diffSec / 60);
-      if (diffMin === 1) return 'منذ دقيقة';
-      if (diffMin === 2) return 'منذ دقيقتين';
-      if (diffMin < 60) return `منذ ${diffMin} د`;
-      const diffHours = Math.floor(diffMin / 60);
-      if (diffHours === 1) return 'منذ ساعة';
-      if (diffHours === 2) return 'منذ ساعتين';
-      if (diffHours < 24) return `منذ ${diffHours} س`;
-      const diffDays = Math.floor(diffHours / 24);
-      if (diffDays === 1) return 'منذ يوم';
-      if (diffDays === 2) return 'منذ يومين';
-      return `منذ ${diffDays} ي`;
-    } catch {
-      return 'غير متاح';
-    }
-  };
 
   // Dynamic Chart Data and Statistics based on selected timeframe
   const { filteredChartData, filteredChartStats } = useMemo(() => {
@@ -160,7 +128,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
   const chartLast = filteredChartData[filteredChartData.length - 1];
   const chartColor = filteredChartStats.changeVal > 0 ? 'var(--positive)' : filteredChartStats.changeVal < 0 ? 'var(--negative)' : 'var(--official)';
   const ChartTrendIcon = filteredChartStats.changeVal > 0 ? ArrowUpRight : filteredChartStats.changeVal < 0 ? ArrowDownRight : Minus;
-  const chartPeriod = chartTimeframe === 'today' ? 'آخر 24 ساعة' : chartTimeframe === 'week' ? 'آخر 7 أيام' : 'آخر 30 يومًا';
+  const chartPeriod = chartTimeframe === 'today' ? t('chart.last24h') : chartTimeframe === 'week' ? t('chart.last7d') : t('chart.last30d');
   const chartSpan = Math.max(filteredChartStats.high - filteredChartStats.low, 0.04);
   return (
     <div id="rates-section" className={`rates-dashboard ${activeTab === 'main' ? 'space-y-4 sm:space-y-5' : 'hidden md:block md:space-y-8'}`}>
@@ -172,19 +140,19 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.9)]"></span>
           </span>
           <h2 className="text-xs sm:text-sm font-black text-white tracking-wide">
-            أسعار العملات
+            {t('rates.title')}
           </h2>
           <span className="text-white/20 text-xs">|</span>
           <div className="flex items-center gap-1 text-[11px] sm:text-xs text-slate-400 font-medium truncate">
             <Clock className="w-3 h-3 text-emerald-400/90 shrink-0" />
-            <span className="text-slate-400">آخر تحديث:</span>
-            <span className="text-slate-200 font-bold">{rates?.lastUpdated ? cleanArabicDistance(formatDistanceToNow(new Date(rates.lastUpdated), { addSuffix: true, locale: ar })) : 'غير متاح'}</span>
+            <span className="text-slate-400">{t('rates.lastUpdate')}</span>
+            <span className="text-slate-200 font-bold">{rates?.lastUpdated ? relativeTime(rates.lastUpdated) : t('common.unavailable')}</span>
           </div>
         </div>
 
         {!rates?.lastUpdated && <div className="flex items-center gap-1 shrink-0">
           <span className="text-[10px] sm:text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md shadow-sm">
-            بانتظار البيانات
+            {t('rates.waitingData')}
           </span>
         </div>}
       </div>
@@ -203,9 +171,9 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
             <div 
               role="button"
               tabIndex={0}
-              aria-label="عرض تفاصيل الدولار النقدي في السوق الموازي"
+              aria-label={t('rates.viewCash')}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
-              onClick={() => setSelectedRate({ code: 'USD', name: 'دولار أمريكي (كاش موازي)', market: 'parallel' })}
+              onClick={() => setSelectedRate({ code: 'USD', name: itemName('USD'), market: 'parallel' })}
               className={`primary-rate-card bg-[#0c1322] hover:bg-[#101a2e] border border-slate-800/90 hover:border-slate-700/90 rounded-2xl p-2.5 sm:p-3.5 min-h-[160px] sm:min-h-[180px] flex flex-col justify-between cursor-pointer transition-all duration-200 shadow-sm hover:shadow-lg active:scale-[0.98] select-none relative group overflow-hidden ${
                 usdFlash === 'up' ? 'ring-2 ring-emerald-500/40 bg-emerald-500/5' : usdFlash === 'down' ? 'ring-2 ring-rose-500/40 bg-rose-500/5' : ''
               }`}
@@ -216,8 +184,8 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
                   <FlagIcon flagCode="us" name="US" className="w-full h-full" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-[11px] sm:text-sm font-black text-white tracking-tight leading-tight">دولار</span>
-                  <span className="text-[9px] sm:text-[11px] text-slate-400 font-medium leading-tight">كاش</span>
+                  <span className="text-[11px] sm:text-sm font-black text-white tracking-tight leading-tight">{t('rates.dollar')}</span>
+                  <span className="text-[9px] sm:text-[11px] text-slate-400 font-medium leading-tight">{t('rates.cash')}</span>
                 </div>
               </div>
 
@@ -227,7 +195,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
                   <span className={`text-lg sm:text-2xl font-black font-mono tracking-tight tabular-nums ${priceColor}`}>
                     {usdRate > 0 ? usdRate.toFixed(2) : '—'}
                   </span>
-                  <span className="text-[9px] sm:text-xs font-bold text-slate-400">د.ل</span>
+                  <span className="text-[9px] sm:text-xs font-bold text-slate-400">{t('common.lyd')}</span>
                 </div>
 
                 <div className="min-h-[22px] sm:min-h-[26px] flex items-center">
@@ -243,7 +211,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
                   ) : (
                     <span className="inline-flex items-center gap-0.5 text-[9px] sm:text-xs font-mono font-medium text-slate-300 bg-slate-800/80 px-1.5 sm:px-2 py-0.5 rounded-md border border-white/10 shadow-sm">
                       <Minus className="w-2.5 h-2.5 text-slate-400" />
-                      <span>مستقر</span>
+                      <span>{t('common.stable')}</span>
                     </span>
                   )}
                 </div>
@@ -252,15 +220,15 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
               {/* Footer */}
               <div className="pt-1.5 sm:pt-2 border-t border-white/[0.07] flex flex-col gap-0.5 text-[9px] sm:text-xs text-slate-400 mt-auto">
                 <div className="flex items-center justify-between font-mono">
-                  <span className="text-slate-500 font-sans text-[8.5px] sm:text-[10.5px]">السابق:</span>
+                  <span className="text-slate-500 font-sans text-[8.5px] sm:text-[10.5px]">{t('common.previous')}</span>
                   <span dir="ltr" className="text-slate-300 font-bold">{prevUsdRate > 0 ? prevUsdRate.toFixed(2) : '—'}</span>
                 </div>
                 <div className="flex items-center justify-between text-slate-500 font-sans text-[8px] sm:text-[10px]">
                   <span className="flex items-center gap-0.5 text-slate-500">
                     <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-500 shrink-0" />
-                    <span>تحديث:</span>
+                    <span>{t('common.updated')}</span>
                   </span>
-                  <span className="text-slate-400 truncate">{getShortTimeAgo(usdLastChanged)}</span>
+                  <span className="text-slate-400 truncate">{relativeTime(usdLastChanged)}</span>
                 </div>
               </div>
             </div>
@@ -279,9 +247,9 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
             <div 
               role="button"
               tabIndex={0}
-              aria-label="عرض تفاصيل الدولار بالصكوك"
+              aria-label={t('rates.viewCheques')}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
-              onClick={() => setSelectedRate({ code: 'USD_CHECKS', name: 'دولار أمريكي (صكوك)', market: 'parallel' })}
+              onClick={() => setSelectedRate({ code: 'USD_CHECKS', name: itemName('USD_CHECKS'), market: 'parallel' })}
               className={`primary-rate-card bg-[#0c1322] hover:bg-[#101a2e] border border-slate-800/90 hover:border-slate-700/90 rounded-2xl p-2.5 sm:p-3.5 min-h-[160px] sm:min-h-[180px] flex flex-col justify-between cursor-pointer transition-all duration-200 shadow-sm hover:shadow-lg active:scale-[0.98] select-none relative group overflow-hidden ${
                 usdChecksFlash === 'up' ? 'ring-2 ring-emerald-500/40 bg-emerald-500/5' : usdChecksFlash === 'down' ? 'ring-2 ring-rose-500/40 bg-rose-500/5' : ''
               }`}
@@ -291,8 +259,8 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
                   <FlagIcon flagCode="us" name="US" fallbackType="building" className="w-full h-full" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-[11px] sm:text-sm font-black text-white tracking-tight leading-tight">دولار</span>
-                  <span className="text-[9px] sm:text-[11px] text-slate-400 font-medium leading-tight">صكوك</span>
+                  <span className="text-[11px] sm:text-sm font-black text-white tracking-tight leading-tight">{t('rates.dollar')}</span>
+                  <span className="text-[9px] sm:text-[11px] text-slate-400 font-medium leading-tight">{t('rates.cheques')}</span>
                 </div>
               </div>
 
@@ -301,7 +269,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
                   <span className={`text-lg sm:text-2xl font-black font-mono tracking-tight tabular-nums ${priceColor}`}>
                     {usdChecksRate > 0 ? usdChecksRate.toFixed(2) : '—'}
                   </span>
-                  <span className="text-[9px] sm:text-xs font-bold text-slate-400">د.ل</span>
+                  <span className="text-[9px] sm:text-xs font-bold text-slate-400">{t('common.lyd')}</span>
                 </div>
 
                 <div className="min-h-[22px] sm:min-h-[26px] flex items-center">
@@ -317,7 +285,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
                   ) : (
                     <span className="inline-flex items-center gap-0.5 text-[9px] sm:text-xs font-mono font-medium text-slate-300 bg-slate-800/80 px-1.5 sm:px-2 py-0.5 rounded-md border border-white/10 shadow-sm">
                       <Minus className="w-2.5 h-2.5 text-slate-400" />
-                      <span>مستقر</span>
+                      <span>{t('common.stable')}</span>
                     </span>
                   )}
                 </div>
@@ -325,15 +293,15 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
 
               <div className="pt-1.5 sm:pt-2 border-t border-white/[0.07] flex flex-col gap-0.5 text-[9px] sm:text-xs text-slate-400 mt-auto">
                 <div className="flex items-center justify-between font-mono">
-                  <span className="text-slate-500 font-sans text-[8.5px] sm:text-[10.5px]">السابق:</span>
+                  <span className="text-slate-500 font-sans text-[8.5px] sm:text-[10.5px]">{t('common.previous')}</span>
                   <span dir="ltr" className="text-slate-300 font-bold">{prevUsdChecksRate > 0 ? prevUsdChecksRate.toFixed(2) : '—'}</span>
                 </div>
                 <div className="flex items-center justify-between text-slate-500 font-sans text-[8px] sm:text-[10px]">
                   <span className="flex items-center gap-0.5 text-slate-500">
                     <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-500 shrink-0" />
-                    <span>تحديث:</span>
+                    <span>{t('common.updated')}</span>
                   </span>
-                  <span className="text-slate-400 truncate">{getShortTimeAgo(usdChecksLastChanged)}</span>
+                  <span className="text-slate-400 truncate">{relativeTime(usdChecksLastChanged)}</span>
                 </div>
               </div>
             </div>
@@ -352,9 +320,9 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
             <div 
               role="button"
               tabIndex={0}
-              aria-label="عرض تفاصيل الدولار الرسمي"
+              aria-label={t('rates.viewOfficial')}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
-              onClick={() => setSelectedRate({ code: 'USD', name: 'دولار أمريكي (رسمي)', market: 'official' })}
+              onClick={() => setSelectedRate({ code: 'USD', name: itemName('OFFICIAL_USD'), market: 'official' })}
               className={`primary-rate-card bg-[#0c1322] hover:bg-[#101a2e] border border-slate-800/90 hover:border-slate-700/90 rounded-2xl p-2.5 sm:p-3.5 min-h-[160px] sm:min-h-[180px] flex flex-col justify-between cursor-pointer transition-all duration-200 shadow-sm hover:shadow-lg active:scale-[0.98] select-none relative group overflow-hidden ${
                 officialUsdFlash === 'up' ? 'ring-2 ring-emerald-500/40 bg-emerald-500/5' : officialUsdFlash === 'down' ? 'ring-2 ring-rose-500/40 bg-rose-500/5' : ''
               }`}
@@ -364,8 +332,8 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
                   <FlagIcon flagCode="us" name="US" className="w-full h-full" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-[11px] sm:text-sm font-black text-white tracking-tight leading-tight">دولار</span>
-                  <span className="text-[9px] sm:text-[11px] text-slate-400 font-medium leading-tight">رسمي</span>
+                  <span className="text-[11px] sm:text-sm font-black text-white tracking-tight leading-tight">{t('rates.dollar')}</span>
+                  <span className="text-[9px] sm:text-[11px] text-slate-400 font-medium leading-tight">{t('rates.official')}</span>
                 </div>
               </div>
 
@@ -374,7 +342,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
                   <span className={`text-lg sm:text-2xl font-black font-mono tracking-tight tabular-nums ${priceColor}`}>
                     {officialUsdRate > 0 ? officialUsdRate.toFixed(4) : '—'}
                   </span>
-                  <span className="text-[9px] sm:text-xs font-bold text-slate-400">د.ل</span>
+                  <span className="text-[9px] sm:text-xs font-bold text-slate-400">{t('common.lyd')}</span>
                 </div>
 
                 <div className="min-h-[22px] sm:min-h-[26px] flex items-center">
@@ -390,7 +358,7 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
                   ) : (
                     <span className="inline-flex items-center gap-0.5 text-[9px] sm:text-xs font-mono font-medium text-slate-300 bg-slate-800/80 px-1.5 sm:px-2 py-0.5 rounded-md border border-white/10 shadow-sm">
                       <Minus className="w-2.5 h-2.5 text-slate-400" />
-                      <span>مستقر</span>
+                      <span>{t('common.stable')}</span>
                     </span>
                   )}
                 </div>
@@ -398,13 +366,13 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
 
               <div className="pt-1.5 sm:pt-2 border-t border-white/[0.07] flex flex-col gap-0.5 text-[9px] sm:text-xs text-slate-400 mt-auto">
                 <div className="flex items-center justify-between font-mono">
-                  <span className="text-slate-500 font-sans text-[8.5px] sm:text-[10.5px]">السابق:</span>
+                  <span className="text-slate-500 font-sans text-[8.5px] sm:text-[10.5px]">{t('common.previous')}</span>
                   <span dir="ltr" className="text-slate-300 font-bold">{prevOfficialUsdRate > 0 ? prevOfficialUsdRate.toFixed(4) : '—'}</span>
                 </div>
                 <div className="flex items-center justify-between text-slate-500 font-sans text-[8px] sm:text-[10px]">
                   <span className="flex items-center gap-0.5 text-slate-500">
                     <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-500 shrink-0" />
-                    <span>آخر تغير:</span>
+                    <span>{t('common.lastChanged')}</span>
                   </span>
                   <span className="text-slate-400 truncate">{formatLibyaDate(officialUsdLastChanged || '')}</span>
                 </div>
@@ -433,29 +401,29 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
 
       <section className="usd-chart" aria-labelledby={`${fillId}-title`} style={{ '--chart-color': chartColor } as React.CSSProperties}>
         <header className="usd-chart-header">
-          <div className="usd-chart-title"><FlagIcon flagCode="us" name="الدولار الأمريكي" className="usd-chart-flag" />
-            <div><h3 id={`${fillId}-title`}>حركة الدولار</h3><p>كاش · السوق الموازي <span dir="ltr">USD / LYD</span></p></div>
+          <div className="usd-chart-title"><FlagIcon flagCode="us" name={itemName('USD')} className="usd-chart-flag" />
+            <div><h3 id={`${fillId}-title`}>{t('chart.usdMovement')}</h3><p>{t('chart.cashParallel')} <span dir="ltr">USD / LYD</span></p></div>
           </div>
-          <button type="button" className="usd-chart-expand" aria-label="عرض تفاصيل حركة الدولار" title="عرض تفاصيل حركة الدولار"
-            onClick={() => setSelectedRate({ code: 'USD', name: 'دولار أمريكي (كاش موازي)', market: 'parallel' })}><Maximize2 size={18} aria-hidden="true" /></button>
+          <button type="button" className="usd-chart-expand" aria-label={t('chart.viewMovement')} title={t('chart.viewMovement')}
+            onClick={() => setSelectedRate({ code: 'USD', name: itemName('USD'), market: 'parallel' })}><Maximize2 size={18} aria-hidden="true" /></button>
         </header>
         <div className="usd-chart-overview">
-          <div className="usd-chart-quote"><span>آخر رصد في الفترة</span><div><strong dir="ltr">{chartLast ? chartLast.value.toFixed(2) : '—'}</strong><span>د.ل</span></div></div>
+          <div className="usd-chart-quote"><span>{t('chart.lastInPeriod')}</span><div><strong dir="ltr">{chartLast ? chartLast.value.toFixed(2) : '—'}</strong><span>{t('common.lyd')}</span></div></div>
           <div className="usd-chart-performance">
             <span className="usd-chart-change"><ChartTrendIcon size={17} aria-hidden="true" /><b dir="ltr">{chartLast ? `${filteredChartStats.changePercent > 0 ? '+' : ''}${filteredChartStats.changePercent.toFixed(2)}%` : '—'}</b></span>
             <span>{chartPeriod}</span>
           </div>
         </div>
         <div className="usd-chart-toolbar">
-          <div className="usd-chart-ranges" role="group" aria-label="فترة حركة الدولار">
-            {([{ value: 'today', label: '24 ساعة' }, { value: 'week', label: '7 أيام' }, { value: 'month', label: '30 يومًا' }] as const).map(item =>
+          <div className="usd-chart-ranges" role="group" aria-label={t('chart.period')}>
+            {([{ value: 'today', label: t('chart.24h') }, { value: 'week', label: t('chart.7d') }, { value: 'month', label: t('chart.30d') }] as const).map(item =>
               <button type="button" key={item.value} aria-pressed={chartTimeframe === item.value} onClick={() => setChartTimeframe(item.value)}>{item.label}</button>)}
           </div>
-          <span className="usd-chart-unit">دينار لكل دولار</span>
+          <span className="usd-chart-unit">{t('chart.lydPerUsd')}</span>
         </div>
-        <div className="market-chart usd-chart-plot" role="group" aria-label="حركة سعر الدولار مقابل الدينار الليبي" aria-describedby={chartLast ? `${fillId}-summary` : undefined}>
+        <div className="market-chart usd-chart-plot" role="group" aria-label={t('chart.usdVsLyd')} aria-describedby={chartLast ? `${fillId}-summary` : undefined}>
           {filteredChartData.length < 2 ? (
-            <div role="status" className="usd-chart-empty"><ChartNoAxesCombined size={28} aria-hidden="true" /><p>لا توجد بيانات تاريخية كافية لهذه الفترة</p></div>
+            <div role="status" className="usd-chart-empty"><ChartNoAxesCombined size={28} aria-hidden="true" /><p>{t('chart.noHistory')}</p></div>
           ) : (
           <Suspense fallback={null}>
             <UsdChartPlot data={filteredChartData} low={filteredChartStats.low} high={filteredChartStats.high} last={chartLast!} span={chartSpan} color={chartColor} fillId={fillId} timeframe={chartTimeframe} />
@@ -465,27 +433,27 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
 
         {chartLast && <>
           <dl className="usd-chart-stats">
-            <div><dt>أعلى سعر</dt><dd dir="ltr">{filteredChartStats.high.toFixed(2)}</dd></div>
-            <div><dt>أدنى سعر</dt><dd dir="ltr">{filteredChartStats.low.toFixed(2)}</dd></div>
-            <div><dt>متوسط القراءات</dt><dd dir="ltr">{filteredChartStats.avg.toFixed(2)}</dd></div>
+            <div><dt>{t('chart.high')}</dt><dd dir="ltr">{filteredChartStats.high.toFixed(2)}</dd></div>
+            <div><dt>{t('chart.low')}</dt><dd dir="ltr">{filteredChartStats.low.toFixed(2)}</dd></div>
+            <div><dt>{t('chart.avg')}</dt><dd dir="ltr">{filteredChartStats.avg.toFixed(2)}</dd></div>
           </dl>
-          <p id={`${fillId}-summary`} className="sr-only">{chartPeriod}: من {filteredChartStats.prevVal.toFixed(2)} إلى {chartLast.value.toFixed(2)} دينار للدولار. التغير {filteredChartStats.changePercent.toFixed(2)}%.</p>
-          <div className="usd-chart-observation"><span>{isOffline ? <><WifiOff size={13} aria-hidden="true" />بيانات محفوظة</> : 'آخر رصد'}</span><time dateTime={chartLast.time} dir="ltr">{formatLibyaDate(chartLast.time)} · {chartClock.format(Date.parse(chartLast.time))}</time></div>
+          <p id={`${fillId}-summary`} className="sr-only">{t('chart.summary', { period: chartPeriod, from: filteredChartStats.prevVal.toFixed(2), to: chartLast.value.toFixed(2), change: `${filteredChartStats.changeVal >= 0 ? '+' : ''}${filteredChartStats.changeVal.toFixed(2)}` })}</p>
+          <div className="usd-chart-observation"><span>{isOffline ? <><WifiOff size={13} aria-hidden="true" />{t('chart.savedData')}</> : t('chart.lastObservation')}</span><time dateTime={chartLast.time} dir="ltr">{formatLibyaDate(chartLast.time)} · {chartClock.format(Date.parse(chartLast.time))}</time></div>
         </>}
       </section>
 
-      {/* Section: أسعار السوق الموازي */}
+      {/* Section: {t('rates.parallelMarket')} */}
       <div className="parallel-rates">
         <div className="flex items-center justify-between mb-3.5">
           <h2 className="text-base sm:text-lg font-black text-white tracking-wide">
-            أسعار السوق الموازي
+            {t('rates.parallelMarket')}
           </h2>
           <div className="flex items-center gap-2">
             <button 
               onClick={() => toggleSection('foreign')}
               className="text-xs text-slate-400 hover:text-white transition-colors flex items-center gap-1"
             >
-              <span>{expandedSections.foreign ? 'عرض أقل' : 'عرض الكل'}</span>
+              <span>{expandedSections.foreign ? t('rates.showLess') : t('rates.showAll')}</span>
               <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-300 ${expandedSections.foreign ? 'rotate-180' : ''}`} />
             </button>
           </div>
@@ -527,8 +495,8 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
                 <FileText className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-gradient tracking-wide">صكوك المصارف</h3>
-                <p className="text-xs text-slate-400 font-medium mt-0.5">دولار أمريكي (USD)</p>
+                <h3 className="text-lg font-bold text-gradient tracking-wide">{t('rates.bankCheques')}</h3>
+                <p className="text-xs text-slate-400 font-medium mt-0.5">{t('rates.bankChequesSub')}</p>
               </div>
             </div>
             <div className="w-8 h-8 rounded-full bg-slate-800/50 flex items-center justify-center group-hover:bg-zinc-700 transition-colors">
@@ -569,8 +537,8 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
                 <ArrowLeftRight className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-gradient tracking-wide">حوالات العملة</h3>
-                <p className="text-xs text-slate-400 font-medium mt-0.5">تحويلات خارج ليبيا</p>
+                <h3 className="text-lg font-bold text-gradient tracking-wide">{t('rates.transfers')}</h3>
+                <p className="text-xs text-slate-400 font-medium mt-0.5">{t('rates.transfersSub')}</p>
               </div>
             </div>
             <div className="w-8 h-8 rounded-full bg-slate-800/50 flex items-center justify-center group-hover:bg-zinc-700 transition-colors">
@@ -613,8 +581,8 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
               <Building2 className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-gradient tracking-wide">السوق الرسمي</h3>
-              <p className="text-xs text-slate-400 font-medium mt-0.5">مصرف ليبيا المركزي</p>
+              <h3 className="text-lg font-bold text-gradient tracking-wide">{t('rates.officialMarket')}</h3>
+              <p className="text-xs text-slate-400 font-medium mt-0.5">{t('rates.cbl')}</p>
             </div>
           </div>
           <div className="w-8 h-8 rounded-full bg-slate-800/50 flex items-center justify-center group-hover:bg-zinc-700 transition-colors">

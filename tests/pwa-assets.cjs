@@ -36,7 +36,8 @@ assert.ok(read('src/App.tsx').includes("get('tab')"), 'shortcut tab parsed');
 assert.ok(!fs.existsSync(path.join(root, 'src/components/ui/IOSInstallPrompt.tsx')));
 assert.ok(!read('src/App.tsx').includes('IOSInstallPrompt'));
 const install = read('src/components/InstallPrompt.tsx');
-assert.ok(install.includes('iosPromptDismissed') && install.includes('إضافة إلى الشاشة الرئيسية'));
+assert.ok(install.includes('iosPromptDismissed') && install.includes("t('secondary.install.iosStep2Strong')"));
+assert.ok(read('src/i18n/locales/ar/secondary.ts').includes('إضافة إلى الشاشة الرئيسية'));
 
 // Push invitation only when push is actually supported (installed iOS),
 // never as a surprise permission request.
@@ -46,7 +47,8 @@ assert.ok(!push.includes('requestPermission'));
 
 // Offline: last rates cached for days, banner dates the saved snapshot.
 assert.ok(read('public/push-sw.js').includes('60 * 60 * 24 * 7'));
-assert.ok(read('src/components/ui/OfflineBanner.tsx').includes('آخر أسعار محفوظة'));
+assert.ok(read('src/components/ui/OfflineBanner.tsx').includes("t('secondary.offline.saved'"));
+assert.ok(read('src/i18n/locales/ar/secondary.ts').includes('آخر أسعار محفوظة'));
 // Weak-network light mode defers history.
 assert.ok(read('src/hooks/useRatesData.ts').includes('saveData'));
 

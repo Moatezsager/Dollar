@@ -50,11 +50,13 @@ import { useShareImage } from "./hooks/useShareImage";
 
 // Utilities
 import { safeStorage } from "./utils/storage";
+import { useI18n } from "./i18n";
 import { searchRates } from "./utils/smartSearch";
 import { logErrorToServer } from "./utils/logger";
 import { manualCachePurgeAndReload } from "./utils/autoUpdater";
 
 export default function App() {
+  const { t, dir, itemName } = useI18n();
   // Navigation & Page State
   const [currentPage, setCurrentPage] = useState<'dashboard' | 'api' | 'contact' | 'terms' | 'privacy' | 'about'>('dashboard');
   useVisitorAnalytics(currentPage);
@@ -278,8 +280,8 @@ export default function App() {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'مؤشر الدينار | أسعار العملات في ليبيا',
-          text: 'تابع أسعار العملات والذهب في ليبيا لحظة بلحظة عبر منصة مؤشر الدينار.',
+          title: t('app.shareTitle'),
+          text: t('app.shareText'),
           url: 'https://dollar-price-qp14.onrender.com/',
         });
       } catch (error: any) {
@@ -287,15 +289,15 @@ export default function App() {
           console.error('Error sharing', error);
           try {
             await navigator.clipboard.writeText('https://dollar-price-qp14.onrender.com/');
-            addToast('تنبيه', 'تم نسخ الرابط بدلاً من المشاركة', 'info');
-          } catch { addToast('تنبيه', 'تعذرت المشاركة والنسخ من هذا المتصفح', 'info'); }
+            addToast(t('common.notice'), t('app.linkCopied'), 'info');
+          } catch { addToast(t('common.notice'), t('app.shareFailed'), 'info'); }
         }
       }
     } else {
       try {
         await navigator.clipboard.writeText('https://dollar-price-qp14.onrender.com/');
-        addToast('تم النسخ', 'تم نسخ رابط التطبيق لمشاركته', 'info');
-      } catch { addToast('تنبيه', 'تعذر نسخ الرابط من هذا المتصفح', 'info'); }
+        addToast(t('app.copied'), t('app.linkCopiedShare'), 'info');
+      } catch { addToast(t('common.notice'), t('app.copyFailed'), 'info'); }
     }
   };
 
@@ -318,12 +320,12 @@ export default function App() {
     const officialToPrint = officialList !== undefined ? officialList : selectedOfficialCurrencies;
 
     if (parallelToPrint.length === 0 && officialToPrint.length === 0) {
-      addToast("تنبيه", "يرجى اختيار عملة أو صنف واحد على الأقل لطباعة النشرة", "info");
+      addToast(t('common.notice'), t('app.selectOne'), "info");
       return;
     }
 
     setIsGeneratingPDF(true);
-    addToast("جاري التجهيز للطباعة...", "سيتم جلب أحدث الأسعار وتنسيق النشرة الرسمية", "info");
+    addToast(t('app.preparingPrint'), t('app.fetchingLatest'), "info");
     
     try {
       await fetchData(true);
@@ -333,11 +335,11 @@ export default function App() {
       setTimeout(() => {
         try {
           window.print();
-          addToast("تم التجهيز", "تم فتح نافذة الطباعة/الحفظ بنجاح", "up");
+          addToast(t('app.prepared'), t('app.printOpened'), "up");
         } catch (err: any) {
           console.error('Error during native print:', err);
           logErrorToServer(err, "App.tsx: generatePDF");
-          addToast("خطأ فني في التقرير", "حدث خطأ داخلي أثناء فتح نافذة طباعة المتصفح", "info");
+          addToast(t('app.reportError'), t('app.printError'), "info");
         } finally {
           setIsGeneratingPDF(false);
           setShowCurrencyModal(false);
@@ -346,7 +348,7 @@ export default function App() {
     } catch (err) {
       console.error('Error fetching data for PDF:', err);
       setIsGeneratingPDF(false);
-      addToast("خطأ في جلب البيانات", "تعذر تحديث الأسعار للتقرير", "info");
+      addToast(t('app.fetchError'), t('app.fetchErrorText'), "info");
     }
   };
 
@@ -359,7 +361,7 @@ export default function App() {
           className={`app-shell min-h-screen bg-transparent text-white font-sans selection:bg-emerald-500/20 relative overflow-hidden transition-all duration-300 ${
             fontSizePreference === 'small' ? 'text-xs' : fontSizePreference === 'large' ? 'text-base' : 'text-sm'
           }`} 
-          dir="rtl"
+          dir={dir}
           data-font-size={fontSizePreference}
         >
 
@@ -421,7 +423,7 @@ export default function App() {
             isRefreshing={isRefreshing}
           />
 
-          {currentPage === 'dashboard' && <a href="#dashboard-main" className="fixed top-2 right-2 z-[1100] -translate-y-24 focus:translate-y-0 bg-emerald-300 text-black px-4 py-3 rounded-lg font-semibold">انتقل إلى الأسعار</a>}
+          {currentPage === 'dashboard' && <a href="#dashboard-main" className="fixed top-2 start-2 z-[1100] -translate-y-24 focus:translate-y-0 bg-emerald-300 text-black px-4 py-3 rounded-lg font-semibold">{t('common.skipToRates')}</a>}
           {/* Main Top Header */}
           <Header
             showSectionNav={currentPage === 'dashboard'}
@@ -446,7 +448,7 @@ export default function App() {
           />
 
           {/* Page Routing / Subpages View */}
-          <Suspense fallback={<div className="min-h-[180px] flex items-center justify-center text-slate-400" role="status">جارٍ تحميل القسم…</div>}>
+          <Suspense fallback={<div className="min-h-[180px] flex items-center justify-center text-slate-400" role="status">{t('common.loadingSection')}</div>}>
           <AnimatePresence mode="wait">
             {currentPage === 'api' ? (
               <motion.div key="api" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -679,19 +681,19 @@ export default function App() {
 
                     {/* Hidden share-image card, captured by useShareImage */}
           {shareData && (
-            <div id="share-card-node" dir="rtl" aria-hidden="true"
+            <div id="share-card-node" dir={dir} aria-hidden="true"
               style={{ position: 'fixed', top: -9999, insetInlineStart: -9999, width: 540, padding: 36, background: '#0c1322', color: '#fff', fontFamily: "'Cairo', Arial, sans-serif" }}>
-              <div style={{ fontSize: 20, fontWeight: 800 }}>مؤشر الدينار</div>
+              <div style={{ fontSize: 20, fontWeight: 800 }}>{t('brand.name')}</div>
               <div style={{ fontSize: 17, color: '#94a3b8', marginTop: 18 }}>{shareData.name}</div>
-              <div style={{ fontSize: 56, fontWeight: 900 }} dir="ltr">{shareData.price.toFixed(shareData.isGold ? 0 : 2)} <span style={{ fontSize: 20 }}>د.ل</span></div>
+              <div style={{ fontSize: 56, fontWeight: 900 }} dir="ltr">{shareData.price.toFixed(shareData.isGold ? 0 : 2)} <span style={{ fontSize: 20 }}>{t('common.lyd')}</span></div>
               {shareData.max !== null && shareData.min !== null && shareData.avg !== null && (
                 <div style={{ display: 'flex', gap: 24, marginTop: 20, fontSize: 16, color: '#cbd5e1' }}>
-                  <span>أعلى 24 ساعة: <b dir="ltr">{shareData.max.toFixed(shareData.isGold ? 0 : 2)}</b></span>
-                  <span>أدنى: <b dir="ltr">{shareData.min.toFixed(shareData.isGold ? 0 : 2)}</b></span>
-                  <span>المتوسط: <b dir="ltr">{shareData.avg.toFixed(shareData.isGold ? 0 : 2)}</b></span>
+                  <span>{t('share.high24')} <b dir="ltr">{shareData.max.toFixed(shareData.isGold ? 0 : 2)}</b></span>
+                  <span>{t('share.low')} <b dir="ltr">{shareData.min.toFixed(shareData.isGold ? 0 : 2)}</b></span>
+                  <span>{t('share.avg')} <b dir="ltr">{shareData.avg.toFixed(shareData.isGold ? 0 : 2)}</b></span>
                 </div>
               )}
-              <div style={{ fontSize: 14, color: '#64748b', marginTop: 24 }}>أسعار العملات والذهب في ليبيا</div>
+              <div style={{ fontSize: 14, color: '#64748b', marginTop: 24 }}>{t('share.footer')}</div>
             </div>
           )}
 

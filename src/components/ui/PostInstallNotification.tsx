@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import { motion } from "motion/react";
 import { CheckCircle2, X, Copy } from "lucide-react";
+import { useI18n } from "../../i18n";
 
 export const PostInstallNotification = ({ onClose }: { onClose: () => void }) => {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -17,11 +19,11 @@ export const PostInstallNotification = ({ onClose }: { onClose: () => void }) =>
       initial={{ opacity: 0, y: 50, scale: 0.9 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 20, scale: 0.9 }}
-      className="fixed bottom-6 left-6 right-6 md:left-auto md:right-8 md:w-[400px] z-[100]"
+      className="fixed bottom-6 inset-x-6 md:start-auto md:end-8 md:w-[400px] z-[100]"
     >
       <div className="relative overflow-hidden rounded-3xl glass-panel-heavy premium-border border border-emerald-500/30 shadow-[0_20px_50px_-12px_rgba(16,185,129,0.3)] p-6 backdrop-blur-xl">
         {/* Background glow */}
-        <div className="absolute -top-24 -right-24 w-48 h-48 bg-emerald-500/10 blur-[80px] rounded-full" />
+        <div className="absolute -top-24 -end-24 w-48 h-48 bg-emerald-500/10 blur-[80px] rounded-full" />
         
         <div className="relative flex flex-col gap-4">
           <div className="flex items-start justify-between">
@@ -29,12 +31,13 @@ export const PostInstallNotification = ({ onClose }: { onClose: () => void }) =>
               <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 flex items-center justify-center border border-emerald-500/30">
                 <CheckCircle2 className="w-6 h-6 text-emerald-400" />
               </div>
-              <div className="text-right">
-                <h3 className="text-white font-bold text-lg">تم التثبيت بنجاح!</h3>
-                <p className="text-slate-400 text-xs">شكراً لتثبيت تطبيق مؤشر الدينار</p>
+              <div className="text-start">
+                <h3 className="text-white font-bold text-lg">{t('secondary.postInstall.title')}</h3>
+                <p className="text-slate-400 text-xs">{t('secondary.postInstall.thanks')}</p>
               </div>
             </div>
-            <button 
+            <button
+              aria-label={t('secondary.common.close')}
               onClick={onClose}
               className="p-2 hover:bg-white/5 rounded-xl transition-colors text-slate-500 hover:text-white"
             >
@@ -42,13 +45,13 @@ export const PostInstallNotification = ({ onClose }: { onClose: () => void }) =>
             </button>
           </div>
 
-          <div className="p-4 rounded-2xl bg-white/[0.03] border border-slate-800/60 text-right">
+          <div className="p-4 rounded-2xl bg-white/[0.03] border border-slate-800/60 text-start">
             <p className="text-slate-300 text-sm leading-relaxed mb-4">
-              يمكنك الآن الوصول السريع لأسعار الصرف من شاشتك الرئيسية. شارك التطبيق مع أصدقائك!
+              {t('secondary.postInstall.body')}
             </p>
             
             <div className="flex items-center gap-2">
-              <div className="flex-1 px-4 py-2.5 rounded-xl bg-black/40 border border-slate-800/60 text-slate-500 text-xs font-mono truncate text-left">
+              <div className="flex-1 px-4 py-2.5 rounded-xl bg-black/40 border border-slate-800/60 text-slate-500 text-xs font-mono truncate text-left" dir="ltr">
                 {window.location.origin}
               </div>
               <button
@@ -62,12 +65,12 @@ export const PostInstallNotification = ({ onClose }: { onClose: () => void }) =>
                 {copied ? (
                   <>
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    تم النسخ
+                    {t('secondary.common.copied')}
                   </>
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" />
-                    نسخ الرابط
+                    {t('secondary.postInstall.copyLink')}
                   </>
                 )}
               </button>

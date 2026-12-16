@@ -169,6 +169,7 @@ async function main() {
     react: { useMemo: run => run(), useState: value => [value, () => {}] },
     '../types/rates': { CURRENCIES: [], METAL_IDS: [] }, './usePriceFlash': { usePriceFlash: () => null },
     'lucide-react': {}, '../utils/rateHistory': daily, '../utils/detectCurrency': detectModule.exports, '../utils/converter': converterModule.exports,
+    '../i18n': { useI18n: () => ({ t: (key) => key, itemName: (id, fallback) => fallback }) },
   }[name]) });
   const calculated = hook.exports.useRatesCalculations({ rates: state.rates, history: observations, configTerms: [],
     selectedRate: { code: 'USD', name: 'Official USD', market: 'official' } });

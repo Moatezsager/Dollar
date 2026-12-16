@@ -2,6 +2,7 @@ import React from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { ArrowUpRight, ArrowDownRight, Info, X } from "lucide-react";
 import { ToastItem } from "../../types/rates";
+import { useI18n } from "../../i18n";
 
 interface AppToastsProps {
   toasts: ToastItem[];
@@ -10,12 +11,13 @@ interface AppToastsProps {
 }
 
 export const AppToasts: React.FC<AppToastsProps> = ({ toasts, onRemoveToast, removeToast }) => {
+  const { t } = useI18n();
   const handleRemove = (id: string) => {
     if (removeToast) removeToast(id);
     else if (onRemoveToast) onRemoveToast(id);
   };
   return (
-    <div aria-live="polite" aria-relevant="additions" className="fixed bottom-32 md:bottom-6 left-4 right-4 md:right-auto z-[200] flex flex-col gap-3 md:w-96 max-w-sm pointer-events-none">
+    <div aria-live="polite" aria-relevant="additions" className="fixed bottom-32 md:bottom-6 inset-x-4 md:start-auto md:end-4 z-[200] flex flex-col gap-3 md:w-96 max-w-sm pointer-events-none">
       <AnimatePresence>
         {toasts.map(toast => (
           <motion.div
@@ -39,7 +41,7 @@ export const AppToasts: React.FC<AppToastsProps> = ({ toasts, onRemoveToast, rem
               <p>{toast.body}</p>
             </div>
             <button 
-              aria-label="إغلاق التنبيه"
+              aria-label={t('secondary.ui.closeNotice')}
               onClick={() => handleRemove(toast.id)}
               className="app-toast-close flex items-center justify-center"
             >

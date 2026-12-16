@@ -2,68 +2,70 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Joyride, { ACTIONS, EVENTS, STATUS, Step, CallBackProps, TooltipRenderProps } from 'react-joyride';
 import { ArrowLeft, ArrowRight, Banknote, Building2, ChartNoAxesCombined, Coins, ArrowLeftRight, Settings2, X, type LucideIcon } from 'lucide-react';
 import { safeStorage } from '../../utils/storage';
+import { useI18n } from '../../i18n';
 import '../../styles/app-guide.css';
 
 export type TourSection = 'main' | 'gold' | 'charts' | 'converter';
 
 export const TOUR_STEPS: (Step & { data: { section: TourSection; Icon: LucideIcon; summary: string } })[] = [
   {
-    target: '[data-tour="primary-price"]', title: 'الأسعار الرئيسية',
-    content: 'تابع الدولار واليورو وآخر تغيّر. تعرض الرئيسية أيضًا الصكوك والحوالات؛ افتح أي بطاقة لقراءة التفاصيل.',
+    target: '[data-tour="primary-price"]', title: 'secondary.tour.s1Title',
+    content: 'secondary.tour.s1Body',
     placement: 'bottom', disableBeacon: true,
-    data: { section: 'main', Icon: Banknote, summary: 'الدولار واليورو، الصكوك والحوالات وتفاصيل العملات.' },
+    data: { section: 'main', Icon: Banknote, summary: 'secondary.tour.s1Summary' },
   },
   {
-    target: '#official-rates-grid > div:first-child', title: 'أسعار المصرف المركزي',
-    content: 'أسعار الصرف الرسمية المعتمدة من مصرف ليبيا المركزي، منفصلة عن أسعار السوق الموازي.',
+    target: '#official-rates-grid > div:first-child', title: 'secondary.tour.s2Title',
+    content: 'secondary.tour.s2Body',
     placement: 'bottom', disableBeacon: true,
-    data: { section: 'main', Icon: Building2, summary: 'الأسعار الرسمية للعملات مقابل الدينار الليبي.' },
+    data: { section: 'main', Icon: Building2, summary: 'secondary.tour.s2Summary' },
   },
   {
-    target: '[data-tour="metals-heading"]', title: 'الذهب والفضة',
-    content: 'أسعار المعادن حسب النوع والعيار. افتح بطاقة متاحة للاطلاع على تفاصيلها.',
+    target: '[data-tour="metals-heading"]', title: 'secondary.tour.s3Title',
+    content: 'secondary.tour.s3Body',
     placement: 'bottom', disableBeacon: true,
-    data: { section: 'gold', Icon: Coins, summary: 'المعادن المتاحة، العيارات ووحدات التسعير.' },
+    data: { section: 'gold', Icon: Coins, summary: 'secondary.tour.s3Summary' },
   },
   {
-    target: '.analysis-toolbar', title: 'التحليل والرسوم البيانية',
-    content: 'اختر العملة والفترة الزمنية لمقارنة حركة السعر. يعتمد الرسم على القراءات التاريخية المتاحة.',
+    target: '.analysis-toolbar', title: 'secondary.tour.s4Title',
+    content: 'secondary.tour.s4Body',
     placement: 'bottom', disableBeacon: true,
-    data: { section: 'charts', Icon: ChartNoAxesCombined, summary: 'حركة الأسعار خلال الفترة التي تختارها.' },
+    data: { section: 'charts', Icon: ChartNoAxesCombined, summary: 'secondary.tour.s4Summary' },
   },
   {
-    target: '#converter-foreign', title: 'محوّل العملات',
-    content: 'اختر العملة وأدخل المبلغ. تظهر قيمته بالدينار في السوقين، ويمكنك إدخال الدينار للتحويل العكسي.',
+    target: '#converter-foreign', title: 'secondary.tour.s5Title',
+    content: 'secondary.tour.s5Body',
     placement: 'bottom', disableBeacon: true,
-    data: { section: 'converter', Icon: ArrowLeftRight, summary: 'تحويل المبالغ ومقارنة الموازي بالسعر الرسمي.' },
+    data: { section: 'converter', Icon: ArrowLeftRight, summary: 'secondary.tour.s5Summary' },
   },
   {
-    target: '#more-menu-btn', title: 'الإعدادات والمزيد',
-    content: 'من هنا تصل إلى الإعدادات والتنبيهات، مشاركة الموقع، نشرة PDF والتواصل مع الفريق.',
+    target: '#more-menu-btn', title: 'secondary.tour.s6Title',
+    content: 'secondary.tour.s6Body',
     placement: 'bottom', isFixed: true, disableBeacon: true,
-    data: { section: 'main', Icon: Settings2, summary: 'تفضيلات الجهاز، التنبيهات والمشاركة والتواصل.' },
+    data: { section: 'main', Icon: Settings2, summary: 'secondary.tour.s6Summary' },
   },
 ];
 
 export function CustomTourTooltip({ index, step, size, backProps, closeProps, primaryProps, skipProps, tooltipProps, isLastStep }: TooltipRenderProps) {
+  const { t, dir, formatNumber } = useI18n();
   const Icon = step.data.Icon as LucideIcon;
-  return <div {...tooltipProps} className="tour-tooltip" dir="rtl" aria-labelledby={`tour-title-${index}`} aria-describedby={`tour-description-${index}`}>
+  return <div {...tooltipProps} className="tour-tooltip" dir={dir} aria-labelledby={`tour-title-${index}`} aria-describedby={`tour-description-${index}`}>
     <header className="tour-header">
-      <span>الخطوة {index + 1} من {size}</span>
-      <button {...closeProps} className="tour-icon" aria-label="إغلاق الجولة" title="إغلاق الجولة"><X aria-hidden="true" /></button>
+      <span>{t('secondary.tour.stepOf', { index: formatNumber(index + 1), size: formatNumber(size) })}</span>
+      <button {...closeProps} className="tour-icon" aria-label={t('secondary.tour.close')} title={t('secondary.tour.close')}><X aria-hidden="true" /></button>
     </header>
     <div className="tour-body">
-      <div className="tour-heading"><Icon aria-hidden="true" /><h3 id={`tour-title-${index}`}>{step.title}</h3></div>
-      <p id={`tour-description-${index}`}>{step.content}</p>
+      <div className="tour-heading"><Icon aria-hidden="true" /><h3 id={`tour-title-${index}`}>{t(step.title as string)}</h3></div>
+      <p id={`tour-description-${index}`}>{t(step.content as string)}</p>
     </div>
     <footer className="tour-footer">
-      <progress max={size} value={index + 1} aria-label="تقدم الجولة" />
+      <progress max={size} value={index + 1} aria-label={t('secondary.tour.progress')} />
       <div className="tour-actions">
         {index > 0
-          ? <button {...backProps} className="tour-back" aria-label="السابق"><ArrowRight aria-hidden="true" />السابق</button>
-          : <button {...skipProps} className="tour-back" aria-label="تخطي الجولة">تخطي الجولة</button>}
-        <button {...primaryProps} className="tour-next" aria-label={isLastStep ? 'إنهاء الجولة' : 'التالي'}>
-          {isLastStep ? 'إنهاء الجولة' : 'التالي'}{!isLastStep && <ArrowLeft aria-hidden="true" />}
+          ? <button {...backProps} className="tour-back" aria-label={t('secondary.tour.back')}><ArrowRight aria-hidden="true" className="ltr:rotate-180" />{t('secondary.tour.back')}</button>
+          : <button {...skipProps} className="tour-back" aria-label={t('secondary.tour.skip')}>{t('secondary.tour.skip')}</button>}
+        <button {...primaryProps} className="tour-next" aria-label={isLastStep ? t('secondary.tour.finish') : t('secondary.tour.next')}>
+          {isLastStep ? t('secondary.tour.finish') : t('secondary.tour.next')}{!isLastStep && <ArrowLeft aria-hidden="true" className="ltr:rotate-180" />}
         </button>
       </div>
     </footer>
@@ -81,6 +83,7 @@ interface AppTourProps {
 }
 
 export const AppTour: React.FC<AppTourProps> = ({ runTour, initialStep = 0, onNavigate, setRunTour, triggerHaptic, onCallback, onCloseTour }) => {
+  const { t } = useI18n();
   const [stepIndex, setStepIndex] = useState(() => Math.max(0, Math.min(TOUR_STEPS.length - 1, initialStep)));
   const [target, setTarget] = useState<HTMLElement | null>(null);
   const [ready, setReady] = useState(false);
@@ -141,7 +144,7 @@ export const AppTour: React.FC<AppTourProps> = ({ runTour, initialStep = 0, onNa
   return <Joyride steps={steps} stepIndex={stepIndex} run={runTour && ready} continuous showSkipButton showProgress
     callback={handleCallback} tooltipComponent={CustomTourTooltip} disableOverlayClose spotlightPadding={8}
     scrollToFirstStep scrollDuration={0} scrollOffset={mobile ? 80 : 112}
-    locale={{ back: 'السابق', close: 'إغلاق الجولة', last: 'إنهاء الجولة', next: 'التالي', skip: 'تخطي الجولة', nextLabelWithProgress: 'التالي' }}
+    locale={{ back: t('secondary.tour.back'), close: t('secondary.tour.close'), last: t('secondary.tour.finish'), next: t('secondary.tour.next'), skip: t('secondary.tour.skip'), nextLabelWithProgress: t('secondary.tour.next') }}
     floaterProps={{ disableAnimation: true }}
     styles={{ options: { zIndex: 1100, overlayColor: 'rgba(0,0,0,.58)', arrowColor: 'var(--surface)' }, spotlight: { borderRadius: 8 } }} />;
 };

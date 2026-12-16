@@ -1,6 +1,7 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { logErrorToServer } from '../utils/logger';
 import { safeStorage } from '../utils/storage';
+import { useI18n } from '../i18n';
 
 interface Props {
   children: ReactNode;
@@ -39,9 +40,18 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public render() {
     if (this.state.hasError) {
-      return (
+      return <ErrorFallback onReload={this.handleReload} />;
+    }
+
+    return this.props.children;
+  }
+}
+
+function ErrorFallback({ onReload }: { onReload: () => void }) {
+  const { t, dir } = useI18n();
+  return (
         <div
-          dir="rtl"
+          dir={dir}
           className="min-h-screen w-full bg-[#091121] text-white flex flex-col items-center justify-center p-6 text-center font-sans"
         >
           {/* Subtle Ambient Glow */}
@@ -49,20 +59,20 @@ export class ErrorBoundary extends Component<Props, State> {
 
           <div className="relative z-10 max-w-sm w-full bg-slate-900/80 border border-slate-800/80 rounded-2xl p-6 shadow-2xl backdrop-blur-xl">
             <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mx-auto mb-4">
-              <img src="/logo.png" alt="مؤشر الدينار" className="w-10 h-10 object-contain rounded-xl" />
+              <img src="/logo.png" alt={t('brand.name')} className="w-10 h-10 object-contain rounded-xl" />
             </div>
 
-            <h2 className="text-xl font-bold text-white mb-2">مؤشر الدينار</h2>
+            <h2 className="text-xl font-bold text-white mb-2">{t('brand.name')}</h2>
             <p className="text-sm text-slate-400 mb-6 leading-relaxed">
-              حدث خطأ غير متوقع أثناء تحميل الصفحة. اضغط أدناه لإعادة تحديث البيانات.
+              {t('secondary.error.body')}
             </p>
 
             <div className="flex flex-col gap-3">
               <button
-                onClick={this.handleReload}
+                onClick={onReload}
                 className="w-full py-3 px-4 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl font-medium text-sm transition-all shadow-lg shadow-emerald-500/20 active:scale-[0.98]"
               >
-                إعادة تحميل الصفحة
+                {t('secondary.error.reload')}
               </button>
 
               <button
@@ -74,16 +84,12 @@ export class ErrorBoundary extends Component<Props, State> {
                 }}
                 className="w-full py-2.5 px-4 bg-white/5 hover:bg-white/10 text-slate-300 rounded-xl text-xs transition-colors border border-slate-800"
               >
-                مسح الذاكرة المؤقتة والبدء من جديد
+                {t('secondary.error.clearCache')}
               </button>
             </div>
           </div>
         </div>
-      );
-    }
-
-    return this.props.children;
-  }
+  );
 }
 
 export default ErrorBoundary;

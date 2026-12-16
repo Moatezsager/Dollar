@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { X, Share, PlusSquare, BellRing } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { safeStorage } from '../utils/storage';
+import { useI18n } from '../i18n';
 
 export default function InstallPrompt() {
+  const { t } = useI18n();
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [showPrompt, setShowPrompt] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
@@ -115,11 +117,11 @@ export default function InstallPrompt() {
               <motion.div 
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: 'auto' }}
-                className="flex flex-col gap-3 text-right"
+                className="flex flex-col gap-3 text-start"
               >
                 <div className="flex items-center justify-between">
-                  <h3 className="text-white font-bold text-sm">كيفية التثبيت على الآيفون</h3>
-                  <button onClick={handleDismiss} className="p-2.5 -m-1 text-white/50 hover:text-white rounded-full" aria-label="إغلاق">
+                  <h3 className="text-white font-bold text-sm">{t('secondary.install.iosTitle')}</h3>
+                  <button onClick={handleDismiss} className="p-2.5 -m-1 text-white/50 hover:text-white rounded-full" aria-label={t('secondary.common.close')}>
                     <X className="w-5 h-5" />
                   </button>
                 </div>
@@ -127,28 +129,28 @@ export default function InstallPrompt() {
                   <div className="bg-blue-500/20 p-2 rounded-lg text-blue-400">
                     <Share className="w-5 h-5" />
                   </div>
-                  <p>1. اضغط على زر المشاركة في أسفل الشاشة</p>
+                  <p>{t('secondary.install.iosStep1')}</p>
                 </div>
                 <div className="flex items-center gap-3 text-sm text-zinc-300 bg-white/5 p-3 rounded-xl border border-white/5">
                   <div className="bg-emerald-500/20 p-2 rounded-lg text-emerald-400">
                     <PlusSquare className="w-5 h-5" />
                   </div>
-                  <p>2. اختر <strong>إضافة إلى الشاشة الرئيسية</strong></p>
+                  <p>{t('secondary.install.iosStep2Prefix')} <strong>{t('secondary.install.iosStep2Strong')}</strong></p>
                 </div>
                 <div className="flex items-center gap-3 text-sm text-zinc-300 bg-white/5 p-3 rounded-xl border border-white/5">
                   <div className="bg-amber-500/20 p-2 rounded-lg text-amber-400">
                     <BellRing className="w-5 h-5" />
                   </div>
-                  <p>3. افتحه من الأيقونة الجديدة، ومن الإعدادات فعّل إشعارات الأسعار إن أردت</p>
+                  <p>{t('secondary.install.iosStep3')}</p>
                 </div>
               </motion.div>
             ) : (
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <img src="/icons/icon-192.png" alt="" className="w-12 h-12 rounded-xl flex-shrink-0 border border-white/10" />
-                  <div className="text-right">
-                    <h3 className="text-white font-bold text-sm sm:text-base">تثبيت التطبيق</h3>
-                    <p className="text-zinc-400 text-xs sm:text-sm">للوصول السريع وتجربة أفضل</p>
+                  <div className="text-start">
+                    <h3 className="text-white font-bold text-sm sm:text-base">{t('secondary.install.title')}</h3>
+                    <p className="text-zinc-400 text-xs sm:text-sm">{t('secondary.install.subtitle')}</p>
                   </div>
                 </div>
                 
@@ -157,12 +159,12 @@ export default function InstallPrompt() {
                     onClick={handleInstallClick}
                     className="px-5 py-2.5 bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-bold text-sm rounded-xl transition-all shadow-lg shadow-emerald-500/20 whitespace-nowrap"
                   >
-                    تثبيت
+                    {t('secondary.install.install')}
                   </button>
                   <button 
                     onClick={handleDismiss}
                     className="p-2.5 text-white/40 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
-                    aria-label="تجاهل"
+                    aria-label={t('secondary.common.dismiss')}
                   >
                     <X className="w-5 h-5" />
                   </button>

@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { formatDistanceToNow } from 'date-fns';
-import { ar } from 'date-fns/locale';
+import { useI18n } from '../i18n';
 
 export const TelegramStatus = () => {
+  const { t, relativeTime } = useI18n();
   const [status, setStatus] = useState<{ isConnected: boolean; lastFetchTime: number } | null>(null);
 
   useEffect(() => {
@@ -35,11 +35,11 @@ export const TelegramStatus = () => {
         className={`w-2 h-2 rounded-full ${status.isConnected ? 'bg-emerald-500' : 'bg-red-500'}`}
       />
       <span className="text-xs text-zinc-400">
-        {status.isConnected 
-          ? status.lastFetchTime > 0 
-            ? `آخر جلب: ${formatDistanceToNow(new Date(status.lastFetchTime), { locale: ar, addSuffix: true })}`
-            : 'متصل'
-          : 'غير متصل'}
+        {status.isConnected
+          ? status.lastFetchTime > 0
+            ? t('legal.telegram.lastFetch', { time: relativeTime(new Date(status.lastFetchTime).toISOString()) })
+            : t('legal.telegram.connected')
+          : t('legal.telegram.disconnected')}
       </span>
     </div>
   );

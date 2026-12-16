@@ -11,6 +11,7 @@ import {
 } from "recharts";
 import { formatLibyaDate } from '../../utils/rateHistory';
 import { PriceChartTooltip } from './PriceChartTooltip';
+import { useI18n } from '../../i18n';
 
 const chartClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
@@ -28,6 +29,7 @@ interface UsdChartPlotProps {
 // Lazy-loaded so Recharts stays out of the visitor's first bundle; the
 // surrounding section, stats and prices paint before this chunk arrives.
 export function UsdChartPlot({ data, low, high, last, span, color, fillId, timeframe }: UsdChartPlotProps) {
+  const { t } = useI18n();
   return (
     <ResponsiveContainer width="100%" height="100%">
       <AreaChart data={data} accessibilityLayer margin={{ top: 18, right: 4, left: 2, bottom: 2 }}>
@@ -56,7 +58,7 @@ export function UsdChartPlot({ data, low, high, last, span, color, fillId, timef
             <rect x="0" y="-12" width="54" height="24" rx="4" fill={color} /><text x="27" y="1" textAnchor="middle" dominantBaseline="middle" fill="var(--page)">{last.value.toFixed(2)}</text>
           </g>} />
         <ReferenceDot x={Date.parse(last.time)} y={last.value} r={4} fill={color} stroke="var(--surface)" strokeWidth={2} />
-        <Tooltip content={({ active, payload }) => <PriceChartTooltip active={active} payload={payload} caption="دولار كاش" unit="د.ل لكل دولار" color={color} />} />
+        <Tooltip content={({ active, payload }) => <PriceChartTooltip active={active} payload={payload} caption={t('chart.cashCaption')} unit={t('chart.unitPerDollar')} color={color} />} />
         <Area
           type="monotoneX"
           dataKey="value"

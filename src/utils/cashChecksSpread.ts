@@ -126,38 +126,87 @@ export function buildSpreadModel(history: HistoryPoint[], rates: Rates | null, r
   };
 }
 
-export function spreadReading(model: ReturnType<typeof buildSpreadModel>) {
+export type SpreadTranslate = (key: string, vars?: Record<string, string | number>) => string;
+
+// Arabic defaults keep the historical wording (and tests) when no translator is passed.
+const READING_AR: Record<string, string> = {
+  "secondary.reading.noPairHeadline": "بانتظار لقطة مشتركة للسعرين",
+  "secondary.reading.noPairDetail": "ما عندناش رصد محفوظ يجمع الكاش والصكوك مع بعض. ما نحسبوش فرق من سعرين مسجّلين في أوقات مختلفة.",
+  "secondary.reading.samePrice": "الكاش والصكوك بنفس السعر في آخر رصد",
+  "secondary.reading.chequesHigher": "الصكوك أعلى من الكاش بـ {gap} د.ل للدولار",
+  "secondary.reading.chequesLower": "الصكوك أقل من الكاش بـ {gap} د.ل للدولار",
+  "secondary.reading.detailInvalid": "المقارنة تخص دولارًا واحدًا؛ لا يتوفر حساب صالح لمثال بمبلغ أكبر.",
+  "secondary.reading.detailSame": "على مبلغ 1,000 دولار، ما فيش فرق في المقابل بين الكاش والصكوك، قبل الرسوم.",
+  "secondary.reading.detailHigher": "يعني على 1,000 دولار، المقابل بالصكوك يزيد {amount} د.ل عن الكاش، قبل الرسوم.",
+  "secondary.reading.detailLower": "يعني على 1,000 دولار، المقابل بالصكوك يقل {amount} د.ل عن الكاش، قبل الرسوم.",
+  "secondary.reading.needTwo": "نحتاج رصدين داخل الفترة لنعرف كيف تغيّرت الفجوة.",
+  "secondary.reading.cashName": "الكاش",
+  "secondary.reading.chequesName": "الصكوك",
+  "secondary.reading.priceUnchanged": "سعر {name} لم يتغيّر",
+  "secondary.reading.priceUp": "سعر {name} زاد {amount} د.ل",
+  "secondary.reading.priceDown": "سعر {name} نقص {amount} د.ل",
+  "secondary.reading.priceMovementJoin": "، و",
+  "secondary.reading.priceMovementSuffix": " بين أول وآخر رصد.",
+  "secondary.reading.chequeSingular": "الصك",
+  "secondary.reading.cashSingular": "الكاش",
+  "secondary.reading.orderSwapped": "ترتيب السعرين تبدّل: {firstName} كان أعلى بـ {firstGap} د.ل، وفي آخر رصد {lastName} أعلى بـ {lastGap} د.ل للدولار.",
+  "secondary.reading.returnedVaried": "الفرق رجع لقيمة البداية ({gap} د.ل)، لكنه تحرّك بين {min} و{max} د.ل خلال الرصد.",
+  "secondary.reading.noChange": "ما رصدناش تغيّر في الفجوة بين أول وآخر رصد ({gap} د.ل للدولار).",
+  "secondary.reading.widened": "الفجوة كبرت بـ {amount} د.ل؛ من {from} إلى {to} د.ل للدولار، بين أول وآخر رصد.",
+  "secondary.reading.narrowed": "الفجوة ضاقت بـ {amount} د.ل؛ من {from} إلى {to} د.ل للدولار، بين أول وآخر رصد.",
+  "secondary.reading.comparisonAbove": "نسبة الفجوة أعلى من النطاق الأوسط للأيام السابقة ({lower}% إلى {upper}%)، حسب متوسطات {days} يوم رصد، دون يوم آخر رصد.",
+  "secondary.reading.comparisonBelow": "نسبة الفجوة أقل من النطاق الأوسط للأيام السابقة ({lower}% إلى {upper}%)، حسب متوسطات {days} يوم رصد، دون يوم آخر رصد.",
+  "secondary.reading.comparisonWithin": "نسبة الفجوة داخل النطاق الأوسط للأيام السابقة ({lower}% إلى {upper}%)، حسب متوسطات {days} يوم رصد، دون يوم آخر رصد.",
+  "secondary.reading.comparisonInsufficient": "المقارنة تحتاج {days} أيام رصد سابقة ضمن الفترة، دون يوم آخر رصد. السجل المتاح غير كافٍ للحكم.",
+};
+const defaultTranslate: SpreadTranslate = (key, vars) => {
+  let text = READING_AR[key] ?? key;
+  if (vars) for (const [name, value] of Object.entries(vars)) text = text.replaceAll(`{${name}}`, String(value));
+  return text;
+};
+
+export function spreadReading(model: ReturnType<typeof buildSpreadModel>, t: SpreadTranslate = defaultTranslate) {
   const { latest, first, last, reference, position } = model;
-  if (!latest) return { headline: 'بانتظار لقطة مشتركة للسعرين', detail: 'ما عندناش رصد محفوظ يجمع الكاش والصكوك مع بعض. ما نحسبوش فرق من سعرين مسجّلين في أوقات مختلفة.', movement: '', priceMovement: '', comparison: '' };
+  if (!latest) return { headline: t('secondary.reading.noPairHeadline'), detail: t('secondary.reading.noPairDetail'), movement: '', priceMovement: '', comparison: '' };
   const gap = Math.abs(latest.gap) < EPSILON ? 0 : latest.gap;
-  const headline = gap === 0 ? 'الكاش والصكوك بنفس السعر في آخر رصد'
-    : `الصكوك ${gap > 0 ? 'أعلى' : 'أقل'} من الكاش بـ ${spreadNumber(Math.abs(gap))} د.ل للدولار`;
+  const headline = gap === 0 ? t('secondary.reading.samePrice')
+    : t(gap > 0 ? 'secondary.reading.chequesHigher' : 'secondary.reading.chequesLower', { gap: spreadNumber(Math.abs(gap)) });
   const amountGap = Math.abs(gap) * 1000;
-  const detail = !Number.isFinite(amountGap) ? 'المقارنة تخص دولارًا واحدًا؛ لا يتوفر حساب صالح لمثال بمبلغ أكبر.'
-    : gap === 0 ? 'على مبلغ 1,000 دولار، ما فيش فرق في المقابل بين الكاش والصكوك، قبل الرسوم.'
-    : `يعني على 1,000 دولار، المقابل بالصكوك ${gap > 0 ? 'يزيد' : 'يقل'} ${spreadNumber(amountGap)} د.ل عن الكاش، قبل الرسوم.`;
-  let movement = 'نحتاج رصدين داخل الفترة لنعرف كيف تغيّرت الفجوة.';
+  const detail = !Number.isFinite(amountGap) ? t('secondary.reading.detailInvalid')
+    : gap === 0 ? t('secondary.reading.detailSame')
+    : t(gap > 0 ? 'secondary.reading.detailHigher' : 'secondary.reading.detailLower', { amount: spreadNumber(amountGap) });
+  let movement = t('secondary.reading.needTwo');
   let priceMovement = '';
   if (first && last && first.time !== last.time) {
-    priceMovement = [{ name: 'الكاش', change: last.cash - first.cash }, { name: 'الصكوك', change: last.checks - first.checks }]
-      .map(item => `سعر ${item.name} ${Math.abs(item.change) < EPSILON ? 'لم يتغيّر' : `${item.change > 0 ? 'زاد' : 'نقص'} ${spreadNumber(Math.abs(item.change))} د.ل`}`)
-      .join('، و') + ' بين أول وآخر رصد.';
+    priceMovement = [{ name: t('secondary.reading.cashName'), change: last.cash - first.cash }, { name: t('secondary.reading.chequesName'), change: last.checks - first.checks }]
+      .map(item => Math.abs(item.change) < EPSILON
+        ? t('secondary.reading.priceUnchanged', { name: item.name })
+        : t(item.change > 0 ? 'secondary.reading.priceUp' : 'secondary.reading.priceDown', { name: item.name, amount: spreadNumber(Math.abs(item.change)) }))
+      .join(t('secondary.reading.priceMovementJoin')) + t('secondary.reading.priceMovementSuffix');
     const firstGap = Math.abs(first.gap) < EPSILON ? 0 : first.gap;
     const lastGap = Math.abs(last.gap) < EPSILON ? 0 : last.gap;
     const sizeChange = Math.abs(lastGap) - Math.abs(firstGap);
     if (firstGap * lastGap < 0) {
-      movement = `ترتيب السعرين تبدّل: ${firstGap > 0 ? 'الصك' : 'الكاش'} كان أعلى بـ ${spreadNumber(Math.abs(firstGap))} د.ل، وفي آخر رصد ${lastGap > 0 ? 'الصك' : 'الكاش'} أعلى بـ ${spreadNumber(Math.abs(lastGap))} د.ل للدولار.`;
+      movement = t('secondary.reading.orderSwapped', {
+        firstName: t(firstGap > 0 ? 'secondary.reading.chequeSingular' : 'secondary.reading.cashSingular'),
+        firstGap: spreadNumber(Math.abs(firstGap)),
+        lastName: t(lastGap > 0 ? 'secondary.reading.chequeSingular' : 'secondary.reading.cashSingular'),
+        lastGap: spreadNumber(Math.abs(lastGap)),
+      });
     } else if (Math.abs(sizeChange) < EPSILON) {
       const varied = model.min !== null && model.max !== null && model.max - model.min > EPSILON;
       movement = varied
-        ? `الفرق رجع لقيمة البداية (${spreadNumber(Math.abs(lastGap))} د.ل)، لكنه تحرّك بين ${spreadNumber(model.min!, true)} و${spreadNumber(model.max!, true)} د.ل خلال الرصد.`
-        : `ما رصدناش تغيّر في الفجوة بين أول وآخر رصد (${spreadNumber(Math.abs(lastGap))} د.ل للدولار).`;
+        ? t('secondary.reading.returnedVaried', { gap: spreadNumber(Math.abs(lastGap)), min: spreadNumber(model.min!, true), max: spreadNumber(model.max!, true) })
+        : t('secondary.reading.noChange', { gap: spreadNumber(Math.abs(lastGap)) });
     } else {
-      movement = `الفجوة ${sizeChange > 0 ? 'كبرت' : 'ضاقت'} بـ ${spreadNumber(Math.abs(sizeChange))} د.ل؛ من ${spreadNumber(Math.abs(firstGap))} إلى ${spreadNumber(Math.abs(lastGap))} د.ل للدولار، بين أول وآخر رصد.`;
+      movement = t(sizeChange > 0 ? 'secondary.reading.widened' : 'secondary.reading.narrowed', {
+        amount: spreadNumber(Math.abs(sizeChange)), from: spreadNumber(Math.abs(firstGap)), to: spreadNumber(Math.abs(lastGap)),
+      });
     }
   }
   const comparison = reference
-    ? `نسبة الفجوة ${position === 'above' ? 'أعلى من' : position === 'below' ? 'أقل من' : 'داخل'} النطاق الأوسط للأيام السابقة (${spreadNumber(reference.lower, true)}% إلى ${spreadNumber(reference.upper, true)}%)، حسب متوسطات ${reference.days} يوم رصد، دون يوم آخر رصد.`
-    : `المقارنة تحتاج ${SPREAD_REFERENCE_DAYS} أيام رصد سابقة ضمن الفترة، دون يوم آخر رصد. السجل المتاح غير كافٍ للحكم.`;
+    ? t(position === 'above' ? 'secondary.reading.comparisonAbove' : position === 'below' ? 'secondary.reading.comparisonBelow' : 'secondary.reading.comparisonWithin',
+        { lower: spreadNumber(reference.lower, true), upper: spreadNumber(reference.upper, true), days: reference.days })
+    : t('secondary.reading.comparisonInsufficient', { days: SPREAD_REFERENCE_DAYS });
   return { headline, detail, movement, priceMovement, comparison };
 }

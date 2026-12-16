@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { formatDistanceToNow } from 'date-fns';
-import { ar } from 'date-fns/locale';
+import { useI18n } from '../i18n';
 import { CheckCircle2, XCircle, AlertTriangle, Activity, Globe, RefreshCcw, Bot } from 'lucide-react';
 
 export const TelegramDetailedStatus = () => {
+  const { t, relativeTime } = useI18n();
   const [status, setStatus] = useState<{ 
     isConnected: boolean; 
     isAuthRevoked?: boolean;
@@ -51,7 +51,7 @@ export const TelegramDetailedStatus = () => {
       }`}>
         
         {/* Background Glow */}
-        <div className={`absolute top-0 right-0 w-64 h-64 blur-[80px] rounded-full pointer-events-none opacity-20 ${
+        <div className={`absolute top-0 end-0 w-64 h-64 blur-[80px] rounded-full pointer-events-none opacity-20 ${
           status.isConnected ? 'bg-emerald-500' : isWarning ? 'bg-amber-500' : 'bg-rose-500'
         }`}></div>
 
@@ -75,37 +75,37 @@ export const TelegramDetailedStatus = () => {
             <h3 className={`text-xl font-black mb-1 ${
               status.isConnected ? 'text-emerald-400' : isWarning ? 'text-amber-400' : 'text-rose-400'
             }`}>
-              {status.isConnected 
-                ? (status.hasBotToken ? 'النشر عبر بوت تيليجرام (Bot API) جاهز ومتصل' : 'حساب تيليجرام متصل ويعمل بنجاح')
-                : isWarning 
-                  ? 'جلسة تيليجرام ملغاة (AUTH_KEY_DUPLICATED)' 
-                  : 'حساب تيليجرام غير متصل'}
+              {status.isConnected
+                ? (status.hasBotToken ? t('legal.telegram.botReady') : t('legal.telegram.accountConnected'))
+                : isWarning
+                  ? t('legal.telegram.sessionRevoked')
+                  : t('legal.telegram.accountDisconnected')}
             </h3>
             <p className={`text-sm leading-relaxed ${
               status.isConnected ? 'text-emerald-500/80' : isWarning ? 'text-amber-500/80' : 'text-rose-500/80'
             }`}>
-              {status.isConnected 
-                ? 'النظام قادر الآن على جلب الأسعار بشكل سلس والنشر بالقناة وتجاوز أي انقطاع.'
-                : isWarning 
-                  ? 'تم إلغاء الجلسة من سيرفرات تيليجرام لتكرار الاتصال. الكاشط يعمل حالياً بالجلب العام الآمن. يرجى إعادة تسجيل الدخول بالأسفل لتجديد النشر.'
-                  : 'النظام يعمل بالجلب العام الآمن. يرجى تسجيل الدخول أو إدخال Bot Token لتفعيل النشر في القناة.'}
+              {status.isConnected
+                ? t('legal.telegram.connectedText')
+                : isWarning
+                  ? t('legal.telegram.revokedText')
+                  : t('legal.telegram.disconnectedText')}
             </p>
             
             <div className="flex flex-wrap items-center gap-3 mt-4">
               <div className="flex items-center gap-2 text-xs font-bold text-emerald-400/90 bg-emerald-500/10 px-3 py-1.5 rounded-lg border border-emerald-500/20">
                 <Globe className="w-4 h-4" />
-                <span>جلب القنوات: فعّال (عام + MTProto)</span>
+                <span>{t('legal.telegram.channelsFetch')}</span>
               </div>
               {status.hasBotToken && (
                 <div className="flex items-center gap-2 text-xs font-bold text-blue-400/90 bg-blue-500/10 px-3 py-1.5 rounded-lg border border-blue-500/20">
                   <Bot className="w-4 h-4" />
-                  <span>بوت تيليجرام: مربوط</span>
+                  <span>{t('legal.telegram.botLinked')}</span>
                 </div>
               )}
               <div className="flex items-center gap-2 text-xs font-bold text-emerald-400/90 bg-emerald-500/10 px-3 py-1.5 rounded-lg border border-emerald-500/20">
                 <Activity className="w-4 h-4" />
                 <span>
-                  آخر جلب للأسعار: {status.lastFetchTime > 0 ? formatDistanceToNow(new Date(status.lastFetchTime), { locale: ar, addSuffix: true }) : 'في الانتظار...'}
+                  {t('legal.telegram.lastPriceFetch', { time: status.lastFetchTime > 0 ? relativeTime(new Date(status.lastFetchTime).toISOString()) : t('legal.telegram.waiting') })}
                 </span>
               </div>
             </div>
@@ -123,7 +123,7 @@ export const TelegramDetailedStatus = () => {
             }`}
           >
             <RefreshCcw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            <span>تحديث الحالة</span>
+            <span>{t('legal.telegram.refreshStatus')}</span>
           </button>
         </div>
       </div>

@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { ArrowUp } from "lucide-react";
+import { useI18n } from "../../i18n";
 
 export const ScrollToTop = ({ triggerHaptic }: { triggerHaptic: (p?: number) => void }) => {
+  const { t } = useI18n();
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
@@ -34,8 +36,9 @@ export const ScrollToTop = ({ triggerHaptic }: { triggerHaptic: (p?: number) => 
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.5 }}
           onClick={scrollToTop}
-          className="fixed bottom-24 right-6 z-[100] w-12 h-12 rounded-full bg-emerald-500 text-black shadow-lg flex items-center justify-center hover:bg-emerald-400 transition-colors"
-          title="العودة للأعلى"
+          className="fixed bottom-24 start-6 z-[100] w-12 h-12 rounded-full bg-emerald-500 text-black shadow-lg flex items-center justify-center hover:bg-emerald-400 transition-colors"
+          title={t('secondary.ui.scrollTop')}
+          aria-label={t('secondary.ui.scrollTop')}
         >
           <ArrowUp className="w-6 h-6" />
         </motion.button>

@@ -3,6 +3,8 @@ export interface WeeklyItem {
   open: number; high: number; low: number; close: number;
   change: number | null; changePct: number | null; days: number; observations: number; previousClose?: number;
   firstAt: string; lastAt: string;
+  /** USD only: last real observation per Tripoli day, Saturday..Friday; null = no observation that day. */
+  dailyCloses?: (number | null)[];
 }
 export interface WeeklyHarvestData {
   title: string; dateRange: string; start: string; end: string;
@@ -110,6 +112,8 @@ export function buildWeeklyHarvest(parallel: Observation[], _official: Observati
     items.push({ id, name, code, category, unit, open, close, high: Math.max(open, ...values.map(v => v.value)), low: Math.min(open, ...values.map(v => v.value)),
       change, changePct: change === null ? null : change / open * 100, days, observations: values.length,
       ...(prior ? { previousClose: prior.value } : {}),
+      ...(id === 'USD' ? { dailyCloses: Array.from({ length: 7 }, (_, day) =>
+        values.filter(entry => Math.floor((entry.time - startTime) / 86400000) === day).at(-1)?.value ?? null) } : {}),
       firstAt: new Date(first.time).toISOString(), lastAt: new Date(latest.time).toISOString() });
   }
   const movers = items.filter(item => item.changePct !== null);
@@ -148,6 +152,7 @@ export function applyHarvestEdits(data: WeeklyHarvestData, input: { title?: unkn
     }
     if (next.high < Math.max(next.open, next.close, next.low) || next.low > Math.min(next.open, next.close, next.high))
       throw new Error(`راجع أرقام ${item.name}: الأعلى لا يقل عن أول وآخر رصد، والأدنى لا يتجاوزهما.`);
+    if (edit.open !== undefined || edit.close !== undefined) delete next.dailyCloses;
     next.change = next.observations > 1 || next.previousClose !== undefined ? next.close - next.open : null;
     next.changePct = next.change === null ? null : next.change / next.open * 100;
     return next;

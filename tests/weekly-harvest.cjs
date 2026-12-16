@@ -36,6 +36,8 @@ async function main() {
   [row('2026-10-10T08:00:00Z', { GOLD_SCRAP_18: 999 }), row('2026-10-16T18:00:00Z', { GOLD_SCRAP_18: 999 })], now);
   const usd = report.items.find(i => i.id === 'USD'); assert.equal(usd.close, 10.2); assert.equal(usd.low, 10); assert.equal(usd.days, 2);
   assert.equal(report.items.find(i => i.id === 'EGP').change, null);
+  assert.deepEqual(usd.dailyCloses, [10, null, null, null, null, null, 10.2], 'Daily closes keep unobserved days null, never fabricated');
+  assert.equal(report.items.find(i => i.id === 'EUR').dailyCloses, undefined, 'Daily series is USD-only to stay light');
   assert.equal(report.items.find(i => i.id === 'OFFICIAL_USD'), undefined);
   assert(!report.items.some(i => i.id.startsWith('OFFICIAL_')), 'Official markets are excluded from the entire weekly report');
   const edited = api.applyHarvestEdits(report, { title: 'حصاد معدّل', edits: [{ id: 'EUR', hidden: true }, { id: 'USD', close: 11, high: 11 }] });

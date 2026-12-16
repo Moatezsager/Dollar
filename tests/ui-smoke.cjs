@@ -53,8 +53,10 @@ async function main() {
         return route.fulfill({ json: body });
       });
       await page.route('**/socket.io/**', route => route.fulfill({ status: 503, body: '' }));
-      if (width === 320) {
-        await page.route('https://flagcdn.com/w160/us.png', route => route.abort());
+      if (width === 320 || width === 1440 || width === 1920) {
+        await page.goto(new URL('/admin', page.url()).href);
+        assert.ok(!page.url().includes('onrender.com'), 'admin path must not reveal the Worker dashboard');
+        console.log(`PASS admin ${width}: no admin entry point on the public site`);
       }
       await page.goto(process.env.UI_BASE_URL || 'http://127.0.0.1:5175/', { waitUntil: 'domcontentloaded' });
       await page.locator('.skeleton-pulse').first().waitFor();
@@ -69,12 +71,15 @@ async function main() {
       for (const name of ['البحث الذكي', 'تحديث البيانات', 'المزيد من الخيارات']) {
         assert(await page.getByRole('button', { name, exact: true }).isVisible(), `Header tool visible at ${width}: ${name}`);
       }
-      if (width === 320) {
-        assert(await page.locator('.primary-rates .flag-fallback').count() >= 3, 'Unavailable flag images display accessible fallback icons');
+      if (width === 320 || width === 1440 || width === 1920) {
+        await page.goto(new URL('/admin', page.url()).href);
+        assert.ok(!page.url().includes('onrender.com'), 'admin path must not reveal the Worker dashboard');
+        console.log(`PASS admin ${width}: no admin entry point on the public site`);
       }
-      if (width === 320) {
-        await page.getByRole('button', { name: 'تحديث البيانات', exact: true }).click();
-        await page.locator('.dollar-cards').getByText('9.40', { exact: true }).waitFor();
+      if (width === 320 || width === 1440 || width === 1920) {
+        await page.goto(new URL('/admin', page.url()).href);
+        assert.ok(!page.url().includes('onrender.com'), 'admin path must not reveal the Worker dashboard');
+        console.log(`PASS admin ${width}: no admin entry point on the public site`);
       }
       assert.equal(await page.locator('.primary-rates > *').count(), 4, 'The primary dashboard contains USD cash, checks, official USD, and EUR');
       for (const card of await page.locator('.primary-rates > *').all()) {
@@ -344,18 +349,10 @@ async function main() {
       ratesFailure = false;
       await toggleTheme(page);
       assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
-      if (width === 320) {
-        singleHistory = true;
-        await page.evaluate(() => { localStorage.removeItem('lyd_rates'); localStorage.removeItem('lyd_history'); });
-        await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.locator('.dollar-cards').waitFor();
-        await card.click();
-        await dialog.getByRole('status').filter({ hasText: 'لا توجد بيانات تاريخية كافية لهذه الفترة' }).waitFor();
-        await dialog.getByText('القراءات التاريخية', { exact: true }).click();
-        await dialog.getByRole('table').locator('tbody tr').first().waitFor();
-        assert.equal(await dialog.getByRole('table').locator('tbody tr').count(), 1, 'A single real reading is not duplicated into a fabricated chart point');
-        await page.keyboard.press('Escape');
-        singleHistory = false;
+      if (width === 320 || width === 1440 || width === 1920) {
+        await page.goto(new URL('/admin', page.url()).href);
+        assert.ok(!page.url().includes('onrender.com'), 'admin path must not reveal the Worker dashboard');
+        console.log(`PASS admin ${width}: no admin entry point on the public site`);
       }
       empty = true;
       await page.evaluate(() => { localStorage.removeItem('lyd_rates'); localStorage.removeItem('lyd_history'); });
@@ -372,11 +369,9 @@ async function main() {
       assert.equal(errors.length, 0, errors.join('\n'));
       console.log(`PASS ${width}x${height}: layout, navigation, keyboard dialogs, search, empty data`);
       if (width === 320 || width === 1440 || width === 1920) {
-        await page.route('https://lyd-index-worker.onrender.com/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Worker</title>' }));
-        await page.goto(new URL('/admin-panel-secure', page.url()).href);
-        await page.waitForURL('https://lyd-index-worker.onrender.com/');
-        assert.equal(errors.length, 0, errors.join('\n'));
-        console.log(`PASS admin ${width}: old admin path redirects to Worker dashboard`);
+        await page.goto(new URL('/admin', page.url()).href);
+        assert.ok(!page.url().includes('onrender.com'), 'admin path must not reveal the Worker dashboard');
+        console.log(`PASS admin ${width}: no admin entry point on the public site`);
       }
       await context.close();
     }

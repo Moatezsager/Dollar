@@ -57,13 +57,9 @@ try {
   console.warn('[SW] Service Worker initialization error:', swErr);
 }
 
-const path = window.location.pathname;
-if (['/admin', '/admin/', '/admin-panel-secure', '/admin-panel-secure/', '/setup-device-auth-8899'].includes(path)) {
-  // Administration lives in the Worker dashboard; old bookmarks land there.
-  safeStorage.removeItem('admin_device_token');
-  safeStorage.removeItem('adminToken');
-  window.location.replace('https://lyd-index-worker.onrender.com/');
-}
+// Legacy admin tokens from the removed on-site panel: clean them up.
+safeStorage.removeItem('admin_device_token');
+safeStorage.removeItem('adminToken');
 
 const rootEl = document.getElementById('root');
 if (rootEl) {

@@ -12,7 +12,7 @@ services:
         value: 3000
       # Worker Server integration — set these in Render dashboard
       - key: WORKER_SERVER_URL
-        sync: false   # Set manually: URL of the Worker Server (e.g. https://lyd-index-worker.onrender.com). Legacy WORKER_URL is still accepted as a fallback in code.
+        sync: false   # Set manually: URL of the Worker Server (e.g. https://worker-server-89vz.onrender.com). Legacy WORKER_URL is still accepted as a fallback in code.
       - key: WORKER_INTERNAL_SECRET
         sync: false   # Set manually: must match WORKER_INTERNAL_SECRET in the Worker Server
 

@@ -67,9 +67,8 @@ export async function createApp(io: SocketIOServer) {
   // Global API Rate Limiter
   app.use("/api/", apiLimiter);
 
-  // Administration moved to the Worker dashboard; old bookmarks land there.
-  app.get(['/admin', '/admin/', '/admin-panel-secure', '/admin-panel-secure/', '/setup-device-auth-8899'],
-    (_req, res) => res.redirect(302, 'https://lyd-index-worker.onrender.com/'));
+  // No admin entry point on the public site at all (owner request):
+  // administration lives only on the Worker dashboard, unlinked from here.
 
   // Internal admin link for the Worker dashboard (secret-guarded, see below).
   const adminDeps = {

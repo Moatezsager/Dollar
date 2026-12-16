@@ -494,13 +494,50 @@ export interface SaveToSupabaseResult {
   errors: string[];
 }
 
-export async function saveToSupabase(type: 'parallel' | 'official' | 'both' = 'both'): Promise<SaveToSupabaseResult> {
+export async function saveToSupabase(
+  type: 'parallel' | 'official' | 'both' = 'both',
+  options: { manual?: boolean } = {}
+): Promise<SaveToSupabaseResult> {
   if (!supabase || !supabaseAnonKey || supabaseAnonKey.includes('dummy')) {
     console.warn("[DB] Supabase not initialized or using dummy key. Skipping save.");
     return { ok: true, skipped: true, savedTables: [], errors: [] };
   }
-  
+
   try {
+    // A manual save inserts the full in-memory parallel map. If Worker stored a
+    // newer price for another item since our last sync, that stale local value
+    // must not become the newest row: merge the latest stored row per item by
+    // last_changed first. One small read, manual saves only.
+    if (options.manual && type !== 'official') {
+      const { data, error } = await supabase.from('parallel_rates')
+        .select('usd, rates, last_changed')
+        .order('recorded_at', { ascending: false })
+        .limit(1)
+        .abortSignal(AbortSignal.timeout(4000));
+      if (error || !Array.isArray(data)) {
+        const msg = `parallel_rates: تعذر قراءة أحدث الأسعار قبل الحفظ اليدوي، لم يُحفظ شيء (${error?.message || 'رد غير صالح من قاعدة البيانات'})`;
+        console.error(`[DB] ${msg}`);
+        await logErrorArabic(msg, "حفظ البيانات");
+        return { ok: false, savedTables: [], errors: [msg] };
+      }
+      const row = data[0];
+      if (row) {
+        const stored: Record<string, unknown> = { ...(row.rates || {}) };
+        if (typeof row.usd === 'number' && Number.isFinite(row.usd) && row.usd > 0) stored.USD = row.usd;
+        for (const [code, value] of Object.entries(stored)) {
+          if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || code.toUpperCase() === 'OFFICIAL_USD') continue;
+          const storedIso = row.last_changed?.[code];
+          const storedTs = Date.parse(storedIso || '');
+          const localTs = Date.parse(rates.lastChanged.parallel[code] || '');
+          if (!Number.isFinite(storedTs) || (Number.isFinite(localTs) && storedTs <= localTs)) continue;
+          if (isSignificantChange(rates.parallel[code], value)) {
+            rates.previousParallel[code] = rates.parallel[code] || value;
+          }
+          rates.parallel[code] = value;
+          rates.lastChanged.parallel[code] = storedIso;
+        }
+      }
+    }
     const operations: Array<{ table: string; critical: boolean; promise: PromiseLike<any> }> = [];
     const savedTables: string[] = [];
     const errors: string[] = [];

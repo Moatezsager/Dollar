@@ -96,6 +96,51 @@ export function setTelegramManager(manager: TelegramManager | null) {
   telegramManager = manager;
 }
 
+// آخر نسخة إعدادات معروفة محفوظة/محملة: الحفظ يرسل المفاتيح العليا المتغيرة
+// والمحذوفة فقط إلى patch_app_config لتدمج ذرياً في قاعدة البيانات، فلا يمسح
+// حفظ خدمةٍ تعديلَ الخدمة الأخرى المتزامن كما كان يفعل upsert الصف الكامل.
+let lastKnownConfig: Record<string, unknown> | null = null;
+let remoteConfigKnown = false;
+const cloneConfig = (config: object) => JSON.parse(JSON.stringify(config)) as Record<string, unknown>;
+
+function rememberLoadedConfig(source: string) {
+  // نسخة SQLite لا تستبدل خط أساس بعيداً معروفاً؛ تثبّته أول مرة فقط.
+  if (source === 'Supabase' || !lastKnownConfig) lastKnownConfig = cloneConfig(appConfig);
+  if (source === 'Supabase') remoteConfigKnown = true;
+}
+
+async function saveConfigRemote(newConfig: AppConfig): Promise<boolean> {
+  const next = cloneConfig(newConfig);
+  let patch = next;
+  let deleteKeys: string[] = [];
+  if (remoteConfigKnown && lastKnownConfig) {
+    patch = {};
+    for (const [key, value] of Object.entries(next)) {
+      if (JSON.stringify(lastKnownConfig[key]) !== JSON.stringify(value)) patch[key] = value;
+    }
+    deleteKeys = Object.keys(lastKnownConfig).filter(key => !(key in next));
+    if (!Object.keys(patch).length && !deleteKeys.length) return true; // لا تغيّر: لا طلب بعيد
+  }
+  // إن لم تُحمَّل النسخة البعيدة بعد يُرسل الكل كترقيع دمج بلا حذف، حتى ينشأ
+  // الصف كاملاً إن غاب ودون مسح مفاتيح لا تعرفها هذه الخدمة.
+  const { error } = await supabase!.rpc('patch_app_config', { patch, delete_keys: deleteKeys });
+  if (error && error.code !== 'PGRST202' && error.code !== '42883') {
+    console.error('Error saving config to Supabase:', error);
+    return false;
+  }
+  if (error) {
+    console.warn('[Config] دالة patch_app_config غير موجودة في Supabase بعد؛ رجوع مؤقت للكتابة الكاملة. نفّذ supabase_app_config_patch.sql لتفعيل الحفظ الذري.');
+    const { error: upsertError } = await supabase!.from('app_config').upsert({ id: 1, config: newConfig });
+    if (upsertError) {
+      console.error('Error saving config to Supabase:', upsertError);
+      return false;
+    }
+  }
+  lastKnownConfig = next;
+  remoteConfigKnown = true;
+  return true;
+}
+
 export function applyLoadedConfig(loadedConfig: AppConfig, source: string) {
   if (Array.isArray(loadedConfig.terms)) {
     loadedConfig.terms = loadedConfig.terms.flatMap(term => {
@@ -140,6 +185,7 @@ export function applyLoadedConfig(loadedConfig: AppConfig, source: string) {
   }
 
   updateAppConfig(loadedConfig);
+  rememberLoadedConfig(source);
   console.log(`[Config] Config loaded & applied successfully from ${source}`);
 }
 
@@ -170,7 +216,8 @@ export async function loadConfigFromSupabase() {
       
     if (error) {
       if (error.code === 'PGRST116') {
-        await supabase.from('app_config').insert([{ id: 1, config: appConfig }]);
+        const { error: insertError } = await supabase.from('app_config').insert([{ id: 1, config: appConfig }]);
+        if (!insertError) { lastKnownConfig = cloneConfig(appConfig); remoteConfigKnown = true; }
       } else if (!error.message.includes('relation "app_config" does not exist')) {
         console.error("Error loading config from Supabase:", error);
       }
@@ -195,7 +242,6 @@ export async function loadConfigFromSupabase() {
 loadConfigFromStorage();
 
 export async function saveConfigToSupabase(newConfig: AppConfig) {
-  // shortcut: whole-row settings writes can race across services; use a verified DB-side atomic patch before concurrent administration.
   try {
     db.prepare(`
       INSERT INTO server_config (key, value) VALUES ('app_config', ?)
@@ -207,15 +253,7 @@ export async function saveConfigToSupabase(newConfig: AppConfig) {
 
   if (!supabase || !supabaseAnonKey || supabaseAnonKey.includes('dummy')) return true;
   try {
-    const { error } = await supabase
-      .from('app_config')
-      .upsert({ id: 1, config: newConfig });
-      
-    if (error) {
-      console.error("Error saving config to Supabase:", error);
-      return false;
-    }
-    return true;
+    return await saveConfigRemote(newConfig);
   } catch (err) {
     console.error("Failed to save config to Supabase", err);
     return false;

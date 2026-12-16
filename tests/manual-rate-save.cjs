@@ -28,16 +28,21 @@ async function main() {
   const appConfig = { terms: [] };
   const reporting = { updateStats(id, price) { events.push(['stat', id, price]); } };
   const events = [], external = [], syncSignals = [];
-  let fail = true, parallelRow;
+  let fail = true, parallelRow, readFail = false, parallelReads = 0;
   const supabase = { from(table) {
-    let inserted;
+    let inserted, selectFields = '';
     const query = {
       insert(rows) { inserted = structuredClone(rows); return query; },
-      select() { return query; }, order() { return query; }, limit() { return query; },
-      abortSignal(signal) { syncSignals.push(signal); return query; },
+      select(fields) { selectFields = fields || ''; return query; }, order() { return query; }, limit() { return query; },
+      abortSignal(signal) { if (selectFields.includes('recorded_at')) syncSignals.push(signal); return query; },
       then(resolve, reject) {
         return Promise.resolve().then(() => {
-          if (!inserted) return { data: table === 'parallel_rates' ? [parallelRow] : [], error: null };
+          if (!inserted) {
+            if (table !== 'parallel_rates') return { data: [], error: null };
+            parallelReads++;
+            if (readFail) return { data: null, error: new Error('fixture read failed') };
+            return { data: parallelRow ? [parallelRow] : [], error: null };
+          }
           if (table === 'parallel_rates') {
             events.push([fail ? 'save-failed' : 'saved', inserted[0]]);
             if (fail) return { error: new Error('fixture write failed') };
@@ -68,7 +73,7 @@ async function main() {
       external.push(JSON.parse(init.body).updates);
       return { ok: true, json: async () => ({ success: true }) };
     }
-  }).createAdminRatesRouter({ broadcastRatesUpdate: prices => events.push(['socket', prices.parallel.USD]) });
+  }).createAdminRatesRouter({ broadcastRatesUpdate: prices => events.push(['socket', prices.parallel.USD, prices.parallel.EUR]) });
 
   async function submit(path, body) {
     let status = 200;
@@ -105,13 +110,50 @@ async function main() {
   await service.loadLatestRatesFromSupabase();
   assert.equal(rates.parallel.USD, 11.7, 'A later observation may legitimately return to the old price');
 
+  parallelRow = null; // Drop the future-dated fixture row before further manual edits.
   assert.equal(await submit('/rates', { updates: { USD_JBANK: 11.7 }, publishToSocial: true }), 200);
   assert.equal(rates.parallel.USD_CHECKS, 12);
   assert.equal(external.length, 1, 'An unmatched bank quote cannot be published as the general checks price');
   assert.equal(await submit('/rates', { updates: { USD: 11.85 }, queueAfterSave: true }), 200);
   assert.equal(external.length, 2);
   assert.equal(external[1][0].newVal, 11.85);
-  console.log('PASS manual persistence, price logs, Socket.IO publication, saved prices on Worker requests and timestamp-based override protection');
+  // Worker stored a newer EUR after Dollar's last sync; a manual USD edit must
+  // carry that EUR (value and time) into the inserted row, memory and broadcast.
+  rates.parallel.EUR = 12.9;
+  rates.lastChanged.parallel.EUR = iso(original);
+  const eurWorkerTime = iso(Date.now());
+  parallelRow = { usd: 11.85, rates: { USD: 11.85, EUR: 13.1 }, recorded_at: eurWorkerTime,
+    last_changed: { USD: rates.lastChanged.parallel.USD, EUR: eurWorkerTime } };
+  events.length = 0;
+  const readsBefore = parallelReads;
+  assert.equal(await submit('/rates', { updates: { USD: 11.9 } }), 200);
+  assert.equal(parallelReads - readsBefore, 1, 'Exactly one latest-row read per manual save');
+  const insertedRow = events.find(event => event[0] === 'saved')[1];
+  assert.equal(insertedRow.rates.USD, 11.9, 'Manual USD value is inserted');
+  assert.equal(insertedRow.usd, 11.9);
+  assert.equal(insertedRow.rates.EUR, 13.1, 'Newer Worker EUR is not reverted by the manual map');
+  assert.equal(insertedRow.last_changed.EUR, eurWorkerTime);
+  assert.equal(rates.parallel.EUR, 13.1, 'Memory holds the merged EUR');
+  assert.equal(rates.lastChanged.parallel.EUR, eurWorkerTime);
+  assert.deepEqual(events.find(event => event[0] === 'socket').slice(1), [11.9, 13.1],
+    'Broadcast carries the merged values, not the stale EUR');
+
+  // If that read fails, nothing is inserted and the result says why.
+  readFail = true;
+  events.length = 0;
+  const failedSave = await service.saveToSupabase('parallel', { manual: true });
+  assert.equal(failedSave.ok, false);
+  assert.match(failedSave.errors[0], /parallel_rates: تعذر قراءة أحدث الأسعار قبل الحفظ اليدوي/);
+  assert.match(failedSave.errors[0], /fixture read failed/);
+  assert.equal(events.filter(event => event[0] === 'saved' || event[0] === 'save-failed').length, 0,
+    'No parallel_rates insert is attempted when the pre-save read fails');
+  assert.equal(await submit('/rates', { updates: { USD: 12 } }), 503);
+  assert.equal(rates.parallel.USD, 11.9, 'Manual edit is rolled back when the save is refused');
+  assert.equal(rates.parallel.EUR, 13.1);
+  assert.equal(events.filter(event => event[0] === 'saved' || event[0] === 'save-failed').length, 0);
+  readFail = false;
+
+  console.log('PASS manual persistence, price logs, Socket.IO publication, saved prices on Worker requests, timestamp-based override protection and newer-Worker merge on manual save');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -374,8 +374,8 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       if (anyChanged || manualUpdates.length > 0) {
         await syncCheckRates("استخراج المشرف", undefined, changeLogs);
         rates.lastUpdated = nowIso;
+        const saveResult = await saveToSupabase('parallel', { manual: true });
         const saved = { ...rates.parallel };
-        const saveResult = await saveToSupabase('parallel');
 
         if (saveResult?.skipped || (saveResult?.ok === false && !saveResult.savedTables.includes('parallel_rates'))) {
           restoreParallelState(snapshot);
@@ -642,7 +642,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       }
 
       rates.lastUpdated = nowIso;
-      const saveResult = await saveToSupabase('parallel');
+      const saveResult = await saveToSupabase('parallel', { manual: true });
 
       if (saveResult?.skipped || (saveResult?.ok === false && !saveResult.savedTables.includes('parallel_rates'))) {
         restoreParallelState(snapshot);

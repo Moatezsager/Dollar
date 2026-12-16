@@ -7,7 +7,7 @@ import { processIncomingVersion } from "../utils/autoUpdater";
 import { logErrorToServer } from "../utils/logger";
 import { enablePush, disablePush, syncPushSubscription } from "../utils/pushNotifications";
 import { DEFAULT_PRICE_THRESHOLD, IN_APP_DIGEST_INTERVAL, priceChanges, priceDigest, isQuietTime } from "../../shared/notifications";
-import { libyaDayKey, retainedHistoryDay } from '../utils/rateHistory';
+import { libyaDayKey, mergeHistoryPoints, retainedHistoryDay } from '../utils/rateHistory';
 
 interface UseRatesDataOptions {
   playNotificationSound?: (type: 'up' | 'down') => void;
@@ -67,13 +67,12 @@ export function useRatesData(options?: UseRatesDataOptions) {
   };
 
   const applyHistory = (next: HistoryPoint[]) => {
-    const byTime = new Map<number, HistoryPoint>();
     const firstDay = retainedHistoryDay();
-    for (const point of next) {
+    const valid = next.filter(point => {
       const time = Date.parse(point?.time);
-      if (Number.isFinite(time) && libyaDayKey(time) >= firstDay && time <= Date.now() + 60000) byTime.set(time, { ...point, time: new Date(time).toISOString() });
-    }
-    const ordered = [...byTime.entries()].sort(([a], [b]) => a - b).map(([, point]) => point);
+      return Number.isFinite(time) && libyaDayKey(time) >= firstDay && time <= Date.now() + 60000;
+    }).map(point => ({ ...point, time: new Date(Date.parse(point.time)).toISOString() }));
+    const ordered = mergeHistoryPoints(valid);
     historyRef.current = ordered;
     setHistory(ordered);
     safeStorage.setItem('lyd_history', JSON.stringify(ordered));

@@ -47,6 +47,15 @@ const invalid = [
 for (const row of invalid) assert.equal(getSpreadHistory([row], now).length, 0, JSON.stringify(row));
 const duplicate = [point(now - 1000, 10, 11), point(now - 1000, 10, 10.1)];
 close(getSpreadHistory(duplicate, now)[0].gap, .1);
+// A duplicate connect snapshot (same time/values, no observed marks) must not
+// erase the stored shared snapshot and leave the section pending forever.
+const sharedThenDuplicate = [point(now - 3600000, 11.78, 12.03), point(now - 1000, 11.77, 12.03),
+  { ...point(now - 1000, 11.77, 12.03), observed: { parallel: [], official: [] } }];
+model = buildSpreadModel(sharedThenDuplicate, quotes(11.77, 12.03), 30, now);
+assert.equal(model.pending, false); close(model.latest.cash, 11.77); close(model.latest.checks, 12.03);
+const sharedThenUnmarked = [point(now - 1000, 11.77, 12.03),
+  { ...point(now - 1000, 11.77, 12.03), observed: undefined }];
+assert.equal(buildSpreadModel(sharedThenUnmarked, quotes(11.77, 12.03), 30, now).pending, false);
 assert.equal(getSpreadHistory([...duplicate, point(now - 1000, 10, NaN)], now).length, 0, 'A later invalid replacement cannot resurrect the earlier duplicate');
 console.log('PASS: no carried/legacy/official/bank-alias pairings, malformed/future/invalid data rejected and correction duplicates are authoritative');
 

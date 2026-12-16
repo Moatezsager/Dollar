@@ -1,5 +1,5 @@
 import { HistoryPoint, Rates } from '../types/rates';
-import { libyaDayKey } from './rateHistory';
+import { libyaDayKey, mergeHistoryPoints } from './rateHistory';
 
 export type SpreadRange = 1 | 7 | 30;
 export type SpreadMetric = 'gap' | 'premium' | 'prices';
@@ -34,13 +34,13 @@ export function spreadNumber(value: number, signed = false) {
 }
 
 export function getSpreadHistory(history: HistoryPoint[], now = Date.now()): SpreadPoint[] {
-  const byTime = new Map<number, HistoryPoint>();
-  for (const point of history) {
+  const merged = mergeHistoryPoints(history.filter(point => {
     const time = Date.parse(point?.time);
-    if (Number.isFinite(time) && time <= now) byTime.set(time, point);
-  }
+    return Number.isFinite(time) && time <= now;
+  }));
   const points: SpreadPoint[] = [];
-  for (const [time, point] of byTime) {
+  for (const point of merged) {
+    const time = Date.parse(point.time);
     if (point.aggregation === 'daily') continue;
     const observed = point.observed?.parallel;
     // Carried values and bank-specific check aliases cannot establish a shared cash/check quote.

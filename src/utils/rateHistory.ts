@@ -22,6 +22,24 @@ export function retainedHistoryDay(now = Date.now()) {
   return libyaDayKey(start.getTime());
 }
 
+// Same-timestamp points are representations of one snapshot (stored row, live
+// append, duplicate connect snapshot): later values win, but observed marks
+// union so an unmarked duplicate cannot erase a qualifying shared snapshot.
+export function mergeHistoryPoints(points: HistoryPoint[]): HistoryPoint[] {
+  const byTime = new Map<number, HistoryPoint>();
+  for (const point of points) {
+    const time = Date.parse(point?.time);
+    if (!Number.isFinite(time)) continue;
+    const existing = byTime.get(time);
+    if (!existing || (!existing.observed && !point.observed)) { byTime.set(time, point); continue; }
+    byTime.set(time, { ...point, observed: {
+      parallel: [...new Set([...(existing.observed?.parallel || []), ...(point.observed?.parallel || [])])],
+      official: [...new Set([...(existing.observed?.official || []), ...(point.observed?.official || [])])],
+    } });
+  }
+  return [...byTime.entries()].sort(([a], [b]) => a - b).map(([, point]) => point);
+}
+
 export function getRateHistory(history: HistoryPoint[], target: { code: string; market: 'official' | 'parallel' }) {
   const points = history.filter(point => !point.observed || point.observed[target.market]?.includes(target.code))
     .map(point => ({ time: point.time, value: Number(

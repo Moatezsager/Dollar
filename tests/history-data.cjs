@@ -154,13 +154,17 @@ async function main() {
   assert.equal(averages[1].value, 14); assert.equal(averages[0].time, '2026-10-11T21:59:00Z');
   console.log('PASS: one official quote per Tripoli calendar day, midnight boundary, no fabricated dates, and unchanged parallel intraday data');
 
+  const detectModule = { exports: {} };
+  vm.runInNewContext(transformSync(fs.readFileSync(path.join(process.cwd(), 'src/utils/detectCurrency.ts'), 'utf8'), {
+    loader: 'ts', format: 'cjs', target: 'node20'
+  }).code, { module: detectModule, exports: detectModule.exports });
   const hook = { exports: {} };
   vm.runInNewContext(transformSync(fs.readFileSync(path.join(process.cwd(), 'src/hooks/useRatesCalculations.ts'), 'utf8'), {
     loader: 'ts', format: 'cjs', target: 'node20'
   }).code, { module: hook, exports: hook.exports, Date: Clock, Map, Set, require: name => ({
     react: { useMemo: run => run(), useState: value => [value, () => {}] },
     '../types/rates': { CURRENCIES: [], METAL_IDS: [] }, './usePriceFlash': { usePriceFlash: () => null },
-    'lucide-react': {}, '../utils/rateHistory': daily,
+    'lucide-react': {}, '../utils/rateHistory': daily, '../utils/detectCurrency': detectModule.exports,
   }[name]) });
   const calculated = hook.exports.useRatesCalculations({ rates: state.rates, history: observations, configTerms: [],
     selectedRate: { code: 'USD', name: 'Official USD', market: 'official' } });

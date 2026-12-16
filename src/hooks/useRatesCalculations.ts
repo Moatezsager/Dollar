@@ -4,6 +4,7 @@ import { SearchableItem } from "../utils/smartSearch";
 import { usePriceFlash } from "./usePriceFlash";
 import { Minus, Activity, TrendingUp } from "lucide-react";
 import { getRateHistory, libyaDayKey } from '../utils/rateHistory';
+import { detectCurrency } from "../utils/detectCurrency";
 
 interface UseRatesCalculationsProps {
   rates: Rates | null;
@@ -229,21 +230,6 @@ export function useRatesCalculations({
   const [convActiveField, setConvActiveField] = useState<'top' | 'parallel' | 'official'>('top');
   const [convInputValue, setConvInputValue] = useState<string>('100');
   const [convCurrency, setConvCurrency] = useState<string>('USD');
-
-  const detectCurrency = (text: string) => {
-    const lower = text.toLowerCase();
-    if (lower.includes('$') || lower.includes('usd') || lower.includes('دولار')) return 'USD';
-    if (lower.includes('€') || lower.includes('eur') || lower.includes('يورو')) return 'EUR';
-    if (lower.includes('£') || lower.includes('gbp') || lower.includes('باوند') || lower.includes('استرليني')) return 'GBP';
-    if (lower.includes('tnd') || lower.includes('تونسي')) return 'TND';
-    if (lower.includes('egp') || lower.includes('جنيه') || lower.includes('مصر')) return 'EGP';
-    if (lower.includes('try') || lower.includes('₺') || lower.includes('ليرة') || lower.includes('تركي')) return 'TRY';
-    if (lower.includes('cad') || lower.includes('كندي')) return 'CAD';
-    if (lower.includes('aed') || lower.includes('درهم') || lower.includes('اماراتي')) return 'AED';
-    if (lower.includes('sar') || lower.includes('ريال') || lower.includes('سعودي')) return 'SAR';
-    if (lower.includes('lyd') || lower.includes('د.ل') || lower.includes('دينار') || lower.includes('ليبي')) return 'LYD';
-    return null;
-  };
 
   const extractNumber = (text: string) => {
     const match = text.match(/[\d.]+/);

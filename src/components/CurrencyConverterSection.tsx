@@ -2,6 +2,7 @@ import React from "react";
 import { motion } from "motion/react";
 import { ArrowLeftRight, ArrowUpDown, ChevronDown } from "lucide-react";
 import { METAL_IDS } from "../types/rates";
+import { detectCurrency } from "../utils/detectCurrency";
 
 interface CurrencyConverterSectionProps {
   activeTab: string;
@@ -32,21 +33,6 @@ export const CurrencyConverterSection: React.FC<CurrencyConverterSectionProps> =
   officialAmount,
   triggerHaptic,
 }) => {
-  const detectCurrency = (text: string) => {
-    const lower = text.toLowerCase();
-    if (lower.includes('$') || lower.includes('usd') || lower.includes('دولار')) return 'USD';
-    if (lower.includes('€') || lower.includes('eur') || lower.includes('يورو')) return 'EUR';
-    if (lower.includes('£') || lower.includes('gbp') || lower.includes('باوند') || lower.includes('استرليني')) return 'GBP';
-    if (lower.includes('tnd') || lower.includes('تونسي')) return 'TND';
-    if (lower.includes('egp') || lower.includes('جنيه') || lower.includes('مصر')) return 'EGP';
-    if (lower.includes('try') || lower.includes('₺') || lower.includes('ليرة') || lower.includes('تركي')) return 'TRY';
-    if (lower.includes('cad') || lower.includes('كندي')) return 'CAD';
-    if (lower.includes('aed') || lower.includes('درهم') || lower.includes('اماراتي')) return 'AED';
-    if (lower.includes('sar') || lower.includes('ريال') || lower.includes('سعودي')) return 'SAR';
-    if (lower.includes('lyd') || lower.includes('د.ل') || lower.includes('دينار') || lower.includes('ليبي')) return 'LYD';
-    return null;
-  };
-
   return (
     <section id="currency-converter-section" className={`converter-section ${activeTab === 'converter' ? '' : 'hidden md:block'}`}>
       <div className="relative max-w-4xl mx-auto">

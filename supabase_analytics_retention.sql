@@ -1,3 +1,5 @@
+-- Canonical numbered chain: worker_server/supabase/migrations/0006_optional_analytics_index.sql (index only; do not schedule its pg_cron job)
+-- See worker_server/supabase/migrations/README-AR.md for status. This file is kept for existing references.
 -- OPTIONAL ALTERNATIVE ONLY. The Web app now deletes analytics_events older
 -- than 90 days itself, daily and in bounded batches
 -- (server/services/retention.service.ts), so this pg_cron job is NOT needed.

@@ -7,7 +7,7 @@ import { WeeklyHarvestData, WeeklyItem, harvestDirection, harvestNotes, harvestN
 
 const xml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[char]!));
 const WIDTH = 1800;
-const INK = '#124c38', GOLD = '#b6a343', MUTED = '#6b7a6f', LINE = '#dde3dc', UP = '#c0392b', DOWN = '#1e8449';
+const INK = '#124c38', GOLD = '#8a6d1f', MUTED = '#5f6f66', LINE = '#c7cfc4', UP = '#c0392b', DOWN = '#1e8449';
 const ORDER = ['USD', 'USD_CHECKS', 'EUR', 'GBP', 'TND', 'EGP', 'USD_TR', 'USD_AE', 'USD_CN', 'GOLD_SCRAP_21', 'GOLD_SCRAP_18', 'GOLD_CAST_24', 'GOLD_LIRA_8G', 'SILVER_CAST_1000'];
 const SECTIONS: [string, string[]][] = [
   ['العملات', ORDER.slice(0, 6)],
@@ -46,26 +46,26 @@ export async function renderWeeklyHarvestImage(data: WeeklyHarvestData): Promise
   const changeColor = (pct: number | null) => pct === null || pct === 0 ? MUTED : pct > 0 ? UP : DOWN;
 
   // Header, same owner logo and voice as the approved daily card.
-  const logo = await sharp(resolve('server/assets/brand-logo-light.png')).resize(340, 173).png().toBuffer();
-  overlays.push({ input: logo, left: (828 - 170) * 2, top: 16 });
+  const logo = await sharp(resolve('server/assets/brand-logo-light.png')).resize(360, 183).png().toBuffer();
+  overlays.push({ input: logo, left: (828 - 180) * 2, top: 28 });
   const endDate = new Date(data.inProgress ? data.generatedAt : Date.parse(data.end) - 1);
-  await text(endDate.toLocaleDateString('en-GB', { timeZone: 'Africa/Tripoli' }).replaceAll('/', ' · '), 72, 52, 200, 15, MUTED, false, 'left');
+  await text(endDate.toLocaleDateString('en-GB', { timeZone: 'Africa/Tripoli' }).replaceAll('/', ' · '), 72, 52, 200, 16, MUTED, false, 'left');
   await text(data.title, 328, 112, 500, 40, INK, true);
-  await text(data.dateRange, 72, 174, 756, 15, MUTED);
-  await text(`${data.inProgress ? 'الأسبوع جارٍ · البيانات حتى' : 'أسبوع مكتمل · نهاية الفترة'} ${harvestTimestamp(data.inProgress ? data.generatedAt : new Date(Date.parse(data.end) - 1).toISOString())} · الرصد في ${data.daysObserved} من 7 أيام · توقيت طرابلس`, 72, 202, 756, 13, MUTED);
+  await text(data.dateRange, 72, 174, 756, 16, MUTED);
+  await text(`${data.inProgress ? 'الأسبوع جارٍ · البيانات حتى' : 'أسبوع مكتمل · نهاية الفترة'} ${harvestTimestamp(data.inProgress ? data.generatedAt : new Date(Date.parse(data.end) - 1).toISOString())} · الرصد في ${data.daysObserved} من 7 أيام · توقيت طرابلس`, 72, 202, 756, 14, MUTED);
   line(244);
 
   const mover = data.biggestMover && items.some(item => item.id === data.biggestMover!.id) ? data.biggestMover
     : items.filter(item => item.changePct !== null).reduce<WeeklyItem | null>((best, item) => !best || Math.abs(item.changePct!) > Math.abs(best.changePct!) ? item : best, null);
   const direction = harvestDirection(items);
   await text(mover ? `أكبر متحرك: ${mover.name} ${changeText(mover)}` : 'لا تتوفر مقارنة كافية هذا الأسبوع', 428, 258, 400, 16, INK, true);
-  await text(direction === 'up' ? 'الاتجاه العام يميل للارتفاع' : direction === 'down' ? 'الاتجاه العام يميل للتراجع' : 'الحركة متوازنة أو مستقرة', 72, 262, 340, 13, MUTED, false, 'left');
+  await text(direction === 'up' ? 'الاتجاه العام يميل للارتفاع' : direction === 'down' ? 'الاتجاه العام يميل للتراجع' : 'الحركة متوازنة أو مستقرة', 72, 262, 340, 14, MUTED, false, 'left');
   let y = 304;
   line(y); y += 18;
 
   if (chart && usd) {
-    await text('مسار الدولار كاش خلال الأسبوع', 428, y, 400, 15, GOLD, true);
-    await text(`من ${fmt(usd, usd.open)} إلى ${fmt(usd, usd.close)} د.ل`, 72, y + 2, 340, 13, MUTED, false, 'left');
+    await text('مسار الدولار كاش خلال الأسبوع', 428, y, 400, 17, GOLD, true);
+    await text(`من ${fmt(usd, usd.open)} إلى ${fmt(usd, usd.close)} د.ل`, 72, y + 2, 340, 14, MUTED, false, 'left');
     const top = y + 44, bottom = y + 164, values = daily.map(p => p.value);
     const min = Math.min(...values), max = Math.max(...values), pad = Math.max((max - min) * 0.25, max * 0.001);
     const px = (day: number) => 828 - day * (756 / 6);
@@ -75,20 +75,20 @@ export async function renderWeeklyHarvestImage(data: WeeklyHarvestData): Promise
     for (let i = 1; i < daily.length; i++) if (daily[i].day - daily[i - 1].day === 1)
       shapes.push(`<path d="M${px(daily[i - 1].day)} ${py(daily[i - 1].value)}L${px(daily[i].day)} ${py(daily[i].value)}" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>`);
     for (const point of daily) shapes.push(`<circle cx="${px(point.day)}" cy="${py(point.value)}" r="5" fill="${GOLD}"/>`);
-    await text('السبت', 728, bottom + 8, 100, 12, MUTED);
-    await text('الجمعة', 72, bottom + 8, 100, 12, MUTED, false, 'left');
+    await text('السبت', 728, bottom + 8, 100, 13, MUTED);
+    await text('الجمعة', 72, bottom + 8, 100, 13, MUTED, false, 'left');
     y = bottom + 42;
     line(y); y += 10;
   }
 
   for (const section of sections) {
-    await text(section.title === 'الذهب' && section.rows.some(r => r.id === 'SILVER_CAST_1000') ? 'الذهب والفضة' : section.title, 628, y + 8, 200, 16, GOLD, true);
+    await text(section.title === 'الذهب' && section.rows.some(r => r.id === 'SILVER_CAST_1000') ? 'الذهب والفضة' : section.title, 628, y + 8, 200, 17, GOLD, true);
     y += 44;
     for (const item of section.rows) {
-      await text(item.name, 478, y, 350, 20, INK, true);
-      await text(`بداية الأسبوع ${fmt(item, item.open)} · ${item.unit}`, 478, y + 34, 350, 12, MUTED);
-      await text(fmt(item, item.close), 72, y - 2, 240, 27, INK, true, 'left');
-      await text(changeText(item), 72, y + 36, 240, 13, changeColor(item.changePct), false, 'left');
+      await text(item.name, 478, y, 350, 21, INK, true);
+      await text(`بداية الأسبوع ${fmt(item, item.open)} · ${item.unit}`, 478, y + 34, 350, 13, MUTED);
+      await text(fmt(item, item.close), 72, y - 2, 240, 28, INK, true, 'left');
+      await text(changeText(item), 72, y + 36, 240, 14, changeColor(item.changePct), false, 'left');
       y += 64;
       line(y - 6);
     }
@@ -100,19 +100,19 @@ export async function renderWeeklyHarvestImage(data: WeeklyHarvestData): Promise
     y += 48;
     for (const note of notes) {
       shapes.push(`<circle cx="818" cy="${y + 13}" r="4" fill="${GOLD}"/>`);
-      await text(note, 92, y, 706, 14, '#253e30', false, 'right', 54);
+      await text(note, 92, y, 706, 15, '#253e30', false, 'right', 54);
       y += note.length > 95 ? 56 : 38;
     }
   }
   y += 10;
-  await text(`${data.observationCount} لقطة أسعار محفوظة · البداية آخر رصد من الأسبوع السابق وإلا أول رصد متاح · الأرقام للاسترشاد ولا تمثل عروض تنفيذ ملزمة.`, 72, y, 756, 12, MUTED, false, 'right', 44);
+  await text(`${data.observationCount} لقطة أسعار محفوظة · البداية آخر رصد من الأسبوع السابق وإلا أول رصد متاح · الأرقام للاسترشاد ولا تمثل عروض تنفيذ ملزمة.`, 72, y, 756, 13, MUTED, false, 'right', 44);
   y += 52;
   line(y);
   shapes.push(`<g transform="translate(796 ${y + 18})">${renderToStaticMarkup(createElement(Facebook, { size: 22, color: INK }))}</g>`);
-  await text('facebook.com/libyaindex', 572, y + 16, 212, 13, INK, true);
+  await text('facebook.com/libyaindex', 572, y + 16, 212, 14, INK, true);
   shapes.push(`<g transform="translate(72 ${y + 18})">${renderToStaticMarkup(createElement(Send, { size: 22, color: INK }))}</g>`);
-  await text('@libya_index_dollar', 104, y + 18, 200, 13, INK, false, 'left');
-  await text('أسعار السوق الموازي — طرابلس', 322, y + 18, 256, 13, MUTED, false, 'centre');
+  await text('@libya_index_dollar', 104, y + 18, 200, 14, INK, false, 'left');
+  await text('أسعار السوق الموازي — طرابلس', 322, y + 18, 256, 14, MUTED, false, 'centre');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${height * 2}" viewBox="0 0 900 ${height}"><rect width="900" height="${height}" fill="#f7f8f5"/>${shapes.join('')}</svg>`;
   return sharp(Buffer.from(svg)).composite(overlays).png({ compressionLevel: 9, effort: 5 }).toBuffer();
 }

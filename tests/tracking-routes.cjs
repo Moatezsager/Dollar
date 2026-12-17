@@ -38,7 +38,7 @@ async function main() {
     'social.service': `export const lastBroadcastState = {};
       export async function forwardVisitorMessageToTelegram(message) {
         globalThis.__tracking.forwarded.push(message); return true; }`,
-    'analytics-tracking': 'export async function recordPageview(req, res) { res.sendStatus(204); }',
+    'analytics-tracking': 'export async function recordPageview(req, res) { res.sendStatus(204); } export async function recordEvents(req, res) { res.sendStatus(204); }',
     'broadcastLog.service': 'export async function cleanupOldBroadcastLogs() {}',
     'db.service': 'export function clearDbCache() {} export async function cleanupOldData() {}',
   };

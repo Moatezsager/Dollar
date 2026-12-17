@@ -31,7 +31,7 @@ async function main() {
     } }] });
   const mod = new Module(path.join(process.cwd(), 'tests', 'analytics-isolated.cjs'), module); mod.filename = mod.id; mod.paths = module.paths;
   mod._compile(result.outputFiles[0].text, mod.filename);
-  const { summarizeAnalytics, analyticsWindow, tripoliDaySqlRange, readAnalytics, recordPageview, analyticsWriteHealth } = mod.exports;
+  const { summarizeAnalytics, analyticsWindow, tripoliDaySqlRange, readAnalytics, recordPageview, recordEvents, analyticsWriteHealth } = mod.exports;
   const now = Date.parse('2026-10-14T10:00:00Z');
   const event = (created_at, visitor_id = 'one', session_id = 'first') => ({ created_at, visitor_id, session_id, page_path: '/?secret=hidden', referrer: 'https://example.com/path?secret=x', device_type: 'Mobile' });
   assert.equal(new Date(analyticsWindow(1, now).start).toISOString(), '2026-10-13T22:00:00.000Z');
@@ -67,6 +67,31 @@ async function main() {
   assert.deepEqual(summary.sources, { 'example.com': 3 });
   assert.equal(summarizeAnalytics([], 7, now, true).trend.length, 7);
   assert.equal(summarizeAnalytics([], 7, now, true).summary.pageviewGrowth, null);
+  // Sections, interactions and session quality: gold/converter are real
+  // sections, /event rows never inflate pageviews or sessions.
+  const rich = summarizeAnalytics([
+    { ...event('2026-10-13T08:00:00Z', 'old', 's0'), page_path: '/' },
+    { ...event('2026-10-14T07:00:00Z', 'one', 's1'), page_path: '/' },
+    { ...event('2026-10-14T07:10:00Z', 'one', 's1'), page_path: '/gold' },
+    { ...event('2026-10-14T07:20:00Z', 'one', 's1'), page_path: '/converter' },
+    { ...event('2026-10-14T07:21:00Z', 'one', 's1'), page_path: '/event/item_view:USD' },
+    { ...event('2026-10-14T07:22:00Z', 'one', 's1'), page_path: '/event/search' },
+    { ...event('2026-10-14T08:00:00Z', 'two', 's2'), page_path: '/gold' }
+  ], 1, now, true);
+  assert.equal(rich.summary.totalPageviews, 4, 'interactions are not pageviews');
+  assert.equal(rich.pages['/gold'], 2); assert.equal(rich.pages['/converter'], 1);
+  assert.equal(rich.interactions.total, 2);
+  assert.equal(rich.interactions.items.USD, 1); assert.equal(rich.interactions.actions.search, 1);
+  assert.equal(rich.summary.sessions, 2);
+  assert.equal(rich.summary.avgPagesPerSession, 2);
+  assert.equal(rich.summary.singlePageSessionPct, 50);
+  assert.equal(rich.summary.medianSessionMinutes, 20);
+  assert.equal(rich.summary.newVisitors, 2, 'neither appeared in previous window');
+  assert.equal(rich.entryPages['/'], 1); assert.equal(rich.entryPages['/gold'], 1);
+  assert.equal(rich.hourly[9].pageviews, 3, '07:00Z is 09:00 Tripoli');
+  assert.equal(rich.summary.peakHour, 9);
+  assert.equal(rich.weekdays.reduce((sum, d) => sum + d.pageviews, 0), 4);
+  assert(rich.definitions.interactions.includes('منفصلة'));
   rows = Array.from({ length: 1501 }, (_, id) => ({ ...event(new Date().toISOString(), 'visitor' + id), id }));
   const reports = await Promise.all([readAnalytics(7), readAnalytics(7)]);
   assert.equal(reads, 2, 'Two pages, not two independent report queries');
@@ -80,10 +105,10 @@ async function main() {
   remoteFailure = false;
   const req = { headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1' },
     body: { visitorId: 'visitor-1234567890', sessionId: 'session-1234567890', pagePath: '/', referrer: 'https://example.com/private?token=hidden' } };
-  const send = async request => {
+  const send = async (request, handler = recordPageview) => {
     let status;
     const res = { setHeader() {}, sendStatus(code) { status = code; }, status(code) { status = code; return res; }, set() { return res; }, end() {} };
-    await recordPageview(request, res); return status;
+    await handler(request, res); return status;
   };
   assert.equal(await send(req), 204); assert.equal(writes.length, 1); assert.equal(localWrites.length, 1);
   assert.equal(writes[0].referrer, 'https://example.com'); assert.equal(writes[0].os_name, 'iOS');
@@ -107,6 +132,14 @@ async function main() {
   const unknownEvent = writes.at(-1);
   assert.equal(unknownEvent.device_type, 'Unknown', 'unclassifiable agents are not invented as Desktop');
   assert.equal(unknownEvent.referrer, '', 'same-site referrer is not a traffic source');
+  const writesBefore = writes.length;
+  const eventReq = { headers: req.headers, body: { visitorId: 'visitor-1234567890', sessionId: 'session-1234567890', events: ['item_view:USD', 'search', 'search', 'link:telegram'] } };
+  assert.equal(await send({ ...eventReq, body: eventReq.body }, recordEvents), 204);
+  assert.equal(writes.length, writesBefore + 3, 'batch dedupes within itself, one insert');
+  assert.equal(await send({ ...eventReq, body: eventReq.body }, recordEvents), 204);
+  assert.equal(writes.length, writesBefore + 3, '30s server dedupe per event');
+  assert.equal(await send({ ...eventReq, body: { ...eventReq.body, events: ['evil<script>'] } }, recordEvents), 400);
+  assert.equal(await send({ ...eventReq, body: { ...eventReq.body, events: Array(21).fill('share') } }, recordEvents), 400);
   console.log('PASS: Tripoli dates, distinct visitors/sessions, growth, missing days, pagination, cap, coalesced cache, fallback, ingestion validation, privacy, bots and duplicate suppression.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

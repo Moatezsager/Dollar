@@ -15,11 +15,15 @@ import { safeStorage, getOrCreateDeviceId } from '../utils/storage';
  * as fewer pageviews. Duplicate suppression (30s per page/session) is
  * enforced both here and on the server.
  */
-export function useVisitorAnalytics(page: string) {
+export function useVisitorAnalytics(page: string, tab: string = 'main') {
   useEffect(() => {
     if (navigator.doNotTrack === '1' || (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl) return;
     // Tell the socket layer which public page this device is on now.
-    const pagePath = page === 'dashboard' ? '/' : `/${page}`;
+    // Dashboard tabs are real sections visitors read (gold, charts,
+    // converter, more); recording them all as '/' hid what is most viewed.
+    const pagePath = page !== 'dashboard' ? `/${page}`
+      : tab === 'gold' ? '/gold' : tab === 'charts' ? '/charts'
+      : tab === 'converter' ? '/converter' : tab === 'more' ? '/more' : '/';
     (window as Window & { __visitorPage?: string }).__visitorPage = pagePath;
     window.dispatchEvent(new CustomEvent('visitor-page', { detail: pagePath }));
     if (!crypto.randomUUID) return;
@@ -40,5 +44,5 @@ export function useVisitorAnalytics(page: string) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
       body: JSON.stringify({ visitorId, sessionId, pagePath, referrer })
     }).catch(() => {});
-  }, [page]);
+  }, [page, tab]);
 }

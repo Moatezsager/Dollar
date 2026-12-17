@@ -45,7 +45,8 @@ async function main() {
 
   // Share card: <2 readings means unknown range, not invented stats.
   const { shareCardStats } = load('src/hooks/useShareImage.ts', { react: { useState: v => [v, () => {}] },
-    '../i18n': { useI18n: () => ({ t: (key) => key, itemName: (id, fallback) => fallback }) } });
+    '../i18n': { useI18n: () => ({ t: (key) => key, itemName: (id, fallback) => fallback }) },
+    '../utils/trackEvent': { trackEvent: () => {} } });
   const now = Date.now();
   const one = shareCardStats([{ time: new Date(now).toISOString(), ratesParallel: { EUR: 12 } }], 'EUR', 12, false, now);
   assert.deepEqual([...[one.max, one.min, one.avg, one.trend]], [null, null, null, null]);

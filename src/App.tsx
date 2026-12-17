@@ -42,6 +42,7 @@ import { PrintableBulletin } from "./components/PrintableBulletin";
 // Custom Hooks
 import { useAppSettings } from "./hooks/useAppSettings";
 import { useVisitorAnalytics } from "./hooks/useVisitorAnalytics";
+import { trackEvent, installLinkTracking } from "./utils/trackEvent";
 import { useRatesData } from "./hooks/useRatesData";
 import { useRatesCalculations } from "./hooks/useRatesCalculations";
 import { usePullToRefresh } from "./hooks/usePullToRefresh";
@@ -59,12 +60,13 @@ export default function App() {
   const { t, dir, itemName } = useI18n();
   // Navigation & Page State
   const [currentPage, setCurrentPage] = useState<'dashboard' | 'api' | 'contact' | 'terms' | 'privacy' | 'about'>('dashboard');
-  useVisitorAnalytics(currentPage);
   const [activeTab, setActiveTab] = useState<'main' | 'gold' | 'charts' | 'converter' | 'more'>(() => {
     // PWA home-screen shortcuts land on /?tab=gold|converter|main.
     const tab = new URLSearchParams(window.location.search).get('tab');
     return tab === 'gold' || tab === 'charts' || tab === 'converter' || tab === 'more' ? tab : 'main';
   });
+  useVisitorAnalytics(currentPage, activeTab);
+  useEffect(() => { installLinkTracking(); }, []);
 
   // App Settings Hook
   const {
@@ -118,6 +120,8 @@ export default function App() {
     market: 'official' | 'parallel';
   } | null>(null);
 
+  useEffect(() => { if (selectedRate?.code) trackEvent(`item_view:${selectedRate.code}`); }, [selectedRate]);
+
   // Calculations & Derivatives Hook
   const {
     chartRange,
@@ -158,6 +162,8 @@ export default function App() {
     selectedRate,
   });
 
+  useEffect(() => { if (convInputValue && Number(convInputValue) > 0) trackEvent('converter_use'); }, [convInputValue]);
+
   // Pull to Refresh Hook
   const {
     pullY,
@@ -185,6 +191,8 @@ export default function App() {
     }
     return results;
   }, [searchQuery, searchCategory, allSearchableItems]);
+
+  useEffect(() => { if (searchQuery.trim().length >= 2) trackEvent('search'); }, [searchQuery]);
 
   // Settings Modal State
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -276,6 +284,7 @@ export default function App() {
   };
 
   const handleShare = async () => {
+    trackEvent('share');
     triggerHaptic(15);
     if (navigator.share) {
       try {

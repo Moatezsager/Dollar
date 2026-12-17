@@ -1,6 +1,6 @@
 import express from "express";
 import { rateLimit } from 'express-rate-limit';
-import { recordPageview } from '../services/analytics-tracking';
+import { recordPageview, recordEvents } from '../services/analytics-tracking';
 import crypto from "crypto";
 import path from "path";
 import fs from "fs";
@@ -193,6 +193,7 @@ router.post("/messages", messageRateLimiter, async (req: express.Request, res: e
 const analyticsCapacity = rateLimit({ windowMs: 60000, limit: 300, keyGenerator: () => 'analytics', standardHeaders: 'draft-8', legacyHeaders: false });
 const analyticsPerIP = rateLimit({ windowMs: 60000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false });
 router.post('/analytics/track', analyticsCapacity, analyticsPerIP, express.json({ limit: '4kb' }), recordPageview);
+router.post('/analytics/events', analyticsCapacity, analyticsPerIP, express.json({ limit: '4kb' }), recordEvents);
 
 router.post("/track/install", installLimiter, (req: express.Request, res: express.Response) => {
   try {

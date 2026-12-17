@@ -3,7 +3,7 @@ import { UAParser } from 'ua-parser-js';
 import type { DeviceLogEntry, VisitorPageEntry } from '../types';
 
 /** Public SPA paths a visitor device record may report (mirrors analytics). */
-export const VISITOR_PAGES = ['/', '/api', '/contact', '/about', '/privacy', '/terms'] as const;
+export const VISITOR_PAGES = ['/', '/gold', '/charts', '/converter', '/more', '/api', '/contact', '/about', '/privacy', '/terms'] as const;
 
 export function normalizeVisitorPage(value: unknown): string | null {
   return typeof value === 'string' && (VISITOR_PAGES as readonly string[]).includes(value) ? value : null;

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { HistoryPoint } from "../types/rates";
 import { useI18n } from "../i18n";
+import { trackEvent } from "../utils/trackEvent";
 
 export interface ShareCardData {
   code: string; name: string; price: number; isGold: boolean;
@@ -38,6 +39,7 @@ export function useShareImage(
 
   const handleShareCardImage = async (code: string, name: string, price: number, isGold = false) => {
     if (isGeneratingShareImage) return;
+    trackEvent('share');
     setIsGeneratingShareImage(true);
     triggerHaptic(10);
     try {

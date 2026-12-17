@@ -26,7 +26,7 @@ export async function renderWeeklyHarvestImage(data: WeeklyHarvestData): Promise
   const daily = (usd?.dailyCloses ?? []).map((value, day) => ({ value, day })).filter((p): p is { value: number; day: number } => p.value !== null);
   const chart = daily.length >= 2;
   const noteHeight = notes.reduce((sum, note) => sum + (note.length > 95 ? 56 : 38), 0);
-  const height = 300 + (chart ? 216 : 0) + sections.length * 52 + items.length * 64 + (notes.length ? 56 + noteHeight : 0) + 150;
+  const height = 316 + (chart ? 216 : 0) + sections.length * 52 + items.length * 64 + (notes.length ? 56 + noteHeight : 0) + 150;
   const fontfile = resolve(process.env.NODE_ENV === 'production' ? 'dist/fonts/Cairo.ttf' : 'public/fonts/Cairo.ttf');
   const overlays: OverlayOptions[] = [];
   const shapes: string[] = [];
@@ -45,22 +45,22 @@ export async function renderWeeklyHarvestImage(data: WeeklyHarvestData): Promise
   const changeText = (item: WeeklyItem) => item.observations === 0 ? 'لا رصد هذا الأسبوع' : item.changePct === null ? 'رصد محدود' : `${item.changePct! > 0 ? '+' : item.changePct! < 0 ? '-' : ''}${Math.abs(item.changePct!).toFixed(2)}%`;
   const changeColor = (pct: number | null) => pct === null || pct === 0 ? MUTED : pct > 0 ? UP : DOWN;
 
-  // Header, same voice as the approved daily card: gold dot, brand, numeric date.
-  shapes.push(`<circle cx="812" cy="58" r="7" fill="${GOLD}"/>`);
-  await text('مؤشر الدينار', 552, 36, 240, 24, INK, true);
+  // Header, same owner logo and voice as the approved daily card.
+  const logo = await sharp(resolve('server/assets/brand-logo-light.png')).resize(340, 173).png().toBuffer();
+  overlays.push({ input: logo, left: (828 - 170) * 2, top: 16 });
   const endDate = new Date(data.inProgress ? data.generatedAt : Date.parse(data.end) - 1);
-  await text(endDate.toLocaleDateString('en-GB', { timeZone: 'Africa/Tripoli' }).replaceAll('/', ' · '), 72, 44, 200, 15, MUTED, false, 'left');
-  await text(data.title, 328, 92, 500, 40, INK, true);
-  await text(data.dateRange, 72, 158, 756, 15, MUTED);
-  await text(`${data.inProgress ? 'الأسبوع جارٍ · البيانات حتى' : 'أسبوع مكتمل · نهاية الفترة'} ${harvestTimestamp(data.inProgress ? data.generatedAt : new Date(Date.parse(data.end) - 1).toISOString())} · الرصد في ${data.daysObserved} من 7 أيام · توقيت طرابلس`, 72, 186, 756, 13, MUTED);
-  line(228);
+  await text(endDate.toLocaleDateString('en-GB', { timeZone: 'Africa/Tripoli' }).replaceAll('/', ' · '), 72, 52, 200, 15, MUTED, false, 'left');
+  await text(data.title, 328, 112, 500, 40, INK, true);
+  await text(data.dateRange, 72, 174, 756, 15, MUTED);
+  await text(`${data.inProgress ? 'الأسبوع جارٍ · البيانات حتى' : 'أسبوع مكتمل · نهاية الفترة'} ${harvestTimestamp(data.inProgress ? data.generatedAt : new Date(Date.parse(data.end) - 1).toISOString())} · الرصد في ${data.daysObserved} من 7 أيام · توقيت طرابلس`, 72, 202, 756, 13, MUTED);
+  line(244);
 
   const mover = data.biggestMover && items.some(item => item.id === data.biggestMover!.id) ? data.biggestMover
     : items.filter(item => item.changePct !== null).reduce<WeeklyItem | null>((best, item) => !best || Math.abs(item.changePct!) > Math.abs(best.changePct!) ? item : best, null);
   const direction = harvestDirection(items);
-  await text(mover ? `أكبر متحرك: ${mover.name} ${changeText(mover)}` : 'لا تتوفر مقارنة كافية هذا الأسبوع', 428, 242, 400, 16, INK, true);
-  await text(direction === 'up' ? 'الاتجاه العام يميل للارتفاع' : direction === 'down' ? 'الاتجاه العام يميل للتراجع' : 'الحركة متوازنة أو مستقرة', 72, 246, 340, 13, MUTED, false, 'left');
-  let y = 288;
+  await text(mover ? `أكبر متحرك: ${mover.name} ${changeText(mover)}` : 'لا تتوفر مقارنة كافية هذا الأسبوع', 428, 258, 400, 16, INK, true);
+  await text(direction === 'up' ? 'الاتجاه العام يميل للارتفاع' : direction === 'down' ? 'الاتجاه العام يميل للتراجع' : 'الحركة متوازنة أو مستقرة', 72, 262, 340, 13, MUTED, false, 'left');
+  let y = 304;
   line(y); y += 18;
 
   if (chart && usd) {

@@ -81,7 +81,8 @@ function percentile(values: number[], fraction: number) {
 }
 
 export function buildSpreadModel(history: HistoryPoint[], rates: Rates | null, range: SpreadRange, now = Date.now()) {
-  const points = getSpreadHistory(history, now), latest = points.at(-1) || null;
+  const points = getSpreadHistory(history, now);
+  let latest = points.at(-1) || null;
   const todayStart = Date.parse(`${libyaDayKey(now)}T00:00:00+02:00`);
   const start = todayStart - (range - 1) * DAY;
   const selected = points.filter(point => point.time >= start);
@@ -108,12 +109,28 @@ export function buildSpreadModel(history: HistoryPoint[], rates: Rates | null, r
     lower: percentile(previousDays.map(day => day.premium!), 0.25),
     upper: percentile(previousDays.map(day => day.premium!), 0.75),
   } : null;
+  const currentCash = rates?.parallel?.USD, currentChecks = rates?.parallel?.USD_CHECKS;
+  const currentValid = typeof currentCash === 'number' && typeof currentChecks === 'number'
+    && currentCash > 0 && currentChecks > 0 && Number.isFinite(currentCash) && Number.isFinite(currentChecks);
+  // The current pair coexists since the later of its two real change times.
+  // When local history missed that row (deferred/failed history fetch), the
+  // headline gap must still match the displayed prices instead of staying
+  // pending on an older shared snapshot. This only sets `latest`; it never
+  // enters selected/bins, so no historical snapshot is fabricated. Without
+  // both change times we cannot date the pair, so pending stays honest.
+  const pairTime = Math.max(
+    Date.parse(rates?.lastChanged?.parallel?.USD || ''),
+    Date.parse(rates?.lastChanged?.parallel?.USD_CHECKS || ''),
+  );
+  if (currentValid && Number.isFinite(pairTime) && pairTime <= now && (!latest || pairTime >= latest.time)
+    && (!latest || Math.abs(latest.cash - currentCash!) > EPSILON || Math.abs(latest.checks - currentChecks!) > EPSILON)) {
+    const gap = currentChecks! - currentCash!, premium = gap / currentCash! * 100;
+    if (Number.isFinite(gap) && Number.isFinite(premium)) latest = { time: pairTime, cash: currentCash!, checks: currentChecks!, gap, premium };
+  }
+  const pending = !!latest && currentValid
+    && (Math.abs(latest.cash - currentCash!) > EPSILON || Math.abs(latest.checks - currentChecks!) > EPSILON);
   const position = !reference || !latest ? 'insufficient' : latest.premium > reference.upper + EPSILON ? 'above'
     : latest.premium < reference.lower - EPSILON ? 'below' : 'within';
-  const currentCash = rates?.parallel?.USD, currentChecks = rates?.parallel?.USD_CHECKS;
-  const pending = !!latest && typeof currentCash === 'number' && typeof currentChecks === 'number'
-    && currentCash > 0 && currentChecks > 0 && Number.isFinite(currentCash) && Number.isFinite(currentChecks)
-    && (Math.abs(latest.cash - currentCash) > EPSILON || Math.abs(latest.checks - currentChecks) > EPSILON);
   const first = selected[0] || null, last = selected.at(-1) || null;
   let meanGap = 0;
   daily.forEach((day, index) => { meanGap += (day.gap! - meanGap) / (index + 1); });

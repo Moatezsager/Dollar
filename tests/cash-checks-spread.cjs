@@ -12,7 +12,8 @@ function load(filename, mocks = {}) {
   return mod.exports;
 }
 const dates = load('src/utils/rateHistory.ts');
-const { buildSpreadModel, compareSpreadAmount, getSpreadHistory, spreadReading, spreadNumber, SPREAD_MAX_AMOUNT } = load('src/utils/cashChecksSpread.ts', { './rateHistory': dates });
+const format = load('src/i18n/format.ts');
+const { buildSpreadModel, compareSpreadAmount, getSpreadHistory, spreadReading, spreadNumber, SPREAD_MAX_AMOUNT } = load('src/utils/cashChecksSpread.ts', { './rateHistory': dates, '../i18n/format': format });
 const close = (actual, expected) => assert(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
 const point = (time, cash, checks, observed = ['USD', 'USD_CHECKS']) => ({
   time: new Date(time).toISOString(), ratesParallel: { USD: cash, USD_CHECKS: checks },
@@ -78,6 +79,29 @@ assert.equal(buildSpreadModel(old, null, 30, now).stale, true);
 assert.equal(buildSpreadModel(data.slice(-7), quotes(10, 10.5), 7, now).reference, null, 'Six previous days are insufficient');
 assert.equal(buildSpreadModel(data.slice(-8), quotes(10, 10.5), 30, now).reference.days, 7);
 console.log('PASS: older shared snapshots stay visible honestly, mismatched current quotes cannot fabricate a pairing and reference requires seven prior days');
+
+// Morning-note regression: local history missed the newest shared row
+// (deferred/failed history fetch), so the section showed gap 0.27 pending
+// while displayed prices were cash 11.75 / checks 12.00 (gap 0.25). The
+// current pair coexists since the later real change time, so the headline
+// must match displayed prices without entering historical selected/bins.
+const morningRates = { ...quotes(11.75, 12.00), lastChanged: { official: {}, parallel: {
+  USD: new Date(now - 14 * 3600000).toISOString(), USD_CHECKS: new Date(now - 13 * 3600000).toISOString(),
+} } };
+model = buildSpreadModel([point(now - 14 * 3600000, 11.75, 12.02)], morningRates, 1, now);
+assert.equal(model.pending, false); close(model.latest.gap, .25);
+assert.equal(model.latest.time, now - 13 * 3600000);
+assert.equal(model.selected.length, 1); close(model.selected[0].gap, .27);
+assert.equal(model.stale, true, 'Pair older than 12h is labelled stale, not fresh');
+// Without both change times the pair cannot be dated: pending stays honest.
+assert.equal(buildSpreadModel([point(now - 14 * 3600000, 11.75, 12.02)], quotes(11.75, 12.00), 1, now).pending, true);
+// A current pair older than the newest shared snapshot never regresses it.
+const staleRates = { ...quotes(11.70, 12.00), lastChanged: { official: {}, parallel: {
+  USD: new Date(now - 20 * 3600000).toISOString(), USD_CHECKS: new Date(now - 19 * 3600000).toISOString(),
+} } };
+model = buildSpreadModel([point(now - 3600000, 11.75, 12.02)], staleRates, 1, now);
+close(model.latest.gap, .27); assert.equal(model.pending, true);
+console.log('PASS: missing newest history row cannot leave headline gap pending on older snapshot');
 
 model = buildSpreadModel([point(now - 1000, 10, 9.7)], quotes(10, 9.7), 30, now);
 close(model.latest.gap, -.3); close(model.latest.premium, -3);

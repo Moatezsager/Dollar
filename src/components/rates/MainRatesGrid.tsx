@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useId, useMemo, useState } from "react";
 import { safeFormatDateTime } from '../../i18n/format';
 import { lazyRetry } from "../../lib/lazyRetry";
+import { SectionErrorBoundary } from "../SectionErrorBoundary";
 import {
   Clock,
   ArrowUpRight,
@@ -21,7 +22,16 @@ import { formatLibyaDate } from '../../utils/rateHistory';
 import { RateSkeleton } from "../ui/RateSkeleton";
 import { CashChecksSpreadSummary } from './CashChecksSpreadSummary';
 import { useI18n } from '../../i18n';
-const UsdChartPlot = lazyRetry(() => import('../charts/UsdChartPlot').then(module => ({ default: module.UsdChartPlot })));
+// If the chart chunk cannot load even after bounded recovery reloads
+// (stale cached shell after a deploy), degrade this section only.
+function UsdChartUnavailable() {
+  const { t } = useI18n();
+  return <div role="status" className="usd-chart-empty"><ChartNoAxesCombined size={28} aria-hidden="true" /><p>{t('chart.noHistory')}</p></div>;
+}
+const UsdChartPlot = lazyRetry(
+  () => import('../charts/UsdChartPlot').then(module => ({ default: module?.UsdChartPlot })),
+  UsdChartUnavailable as never,
+);
 
 const chartClock = { format: (time: number) => safeFormatDateTime('en-GB', time, { dateStyle: undefined, timeStyle: undefined, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) };
 
@@ -426,9 +436,11 @@ export const MainRatesGrid: React.FC<MainRatesGridProps> = ({
           {filteredChartData.length < 2 ? (
             <div role="status" className="usd-chart-empty"><ChartNoAxesCombined size={28} aria-hidden="true" /><p>{t('chart.noHistory')}</p></div>
           ) : (
-          <Suspense fallback={null}>
-            <UsdChartPlot data={filteredChartData} low={filteredChartStats.low} high={filteredChartStats.high} last={chartLast!} span={chartSpan} color={chartColor} fillId={fillId} timeframe={chartTimeframe} />
-          </Suspense>
+          <SectionErrorBoundary fallback={<UsdChartUnavailable />}>
+            <Suspense fallback={null}>
+              <UsdChartPlot data={filteredChartData} low={filteredChartStats.low} high={filteredChartStats.high} last={chartLast!} span={chartSpan} color={chartColor} fillId={fillId} timeframe={chartTimeframe} />
+            </Suspense>
+          </SectionErrorBoundary>
           )}
         </div>
 

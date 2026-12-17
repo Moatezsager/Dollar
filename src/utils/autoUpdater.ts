@@ -6,6 +6,7 @@
  */
 
 import { safeSessionStorage, safeStorage } from './storage';
+import { claimChunkRecoveryReload } from '../lib/lazyRetry';
 
 export const VERSION_STORAGE_KEY = 'dinar_app_build_signature';
 const LAST_RELOAD_KEY = 'dinar_last_auto_update_reload';
@@ -197,8 +198,12 @@ export function initAutoUpdater(): void {
   // When a new build is deployed, old cached index.html might try to request old deleted JS bundle hashes.
   // This listener catches that error and gracefully reloads to get the new bundles.
   window.addEventListener('vite:preloadError', (event) => {
-    console.warn('[AutoUpdater] Vite preload error detected (stale bundle). Purging cache and reloading...');
     event.preventDefault();
+    // Same bounded budget as lazyRetry: a stale shell gets recovery
+    // reloads, never a reload loop. When spent, lazy sections degrade
+    // locally instead of crashing or looping.
+    if (!claimChunkRecoveryReload()) return;
+    console.warn('[AutoUpdater] Vite preload error detected (stale bundle). Applying update and reloading...');
     purgeAllCachesAndReload();
   });
 }

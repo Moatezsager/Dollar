@@ -7,22 +7,17 @@ import { NOTIFICATION_ICON, NOTIFICATION_BADGE, isQuietTime, safeNotificationUrl
 // Clean up old caches
 cleanupOutdatedCaches();
 
-// Auto activate new service worker versions immediately
-self.addEventListener('install', (event) => {
-  self.skipWaiting();
-});
-
+// Disciplined updates: a new worker waits instead of seizing control of
+// pages running the previous build (their lazy chunks may not exist in
+// the new precache). It activates on the next navigation, or when the
+// auto-updater sends SKIP_WAITING immediately before reloading.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    Promise.all([
-      self.clients.claim(),
-      // Remove stale outdated caches
-      caches.keys().then((keys) => {
-        return Promise.all(
-          keys.filter(k => k.includes('old-') || k.includes('v1-')).map(k => caches.delete(k))
-        );
-      })
-    ])
+    caches.keys().then((keys) => {
+      return Promise.all(
+        keys.filter(k => k.includes('old-') || k.includes('v1-')).map(k => caches.delete(k))
+      );
+    })
   );
 });
 

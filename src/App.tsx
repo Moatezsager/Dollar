@@ -6,7 +6,7 @@ import InstallPrompt from "./components/InstallPrompt";
 import PushNotificationPrompt from "./components/PushNotificationPrompt";
 import { AutoUpdateBanner } from "./components/AutoUpdateBanner";
 import type { TourSection } from "./components/ui/AppTour";
-const AppTour = lazyRetry(() => import("./components/ui/AppTour").then(module => ({ default: module.AppTour })));
+const AppTour = lazyRetry(() => import("./components/ui/AppTour").then(module => ({ default: module?.AppTour })));
 import { FloatingSocialButtons } from "./components/ui/FloatingSocialButtons";
 import { OfflineBanner } from "./components/ui/OfflineBanner";
 import { PostInstallNotification } from "./components/ui/PostInstallNotification";
@@ -18,24 +18,24 @@ import { MobileNav } from "./components/MobileNav";
 import { Footer } from "./components/Footer";
 
 // Pages
-const PdfExportModal = lazyRetry(() => import("./components/modals/PdfExportModal").then(module => ({ default: module.PdfExportModal })));
-const Developers = lazyRetry(() => import("./Developers").then(module => ({ default: module.Developers })));
-const Terms = lazyRetry(() => import("./components/Terms").then(module => ({ default: module.Terms })));
-const Privacy = lazyRetry(() => import("./components/Privacy").then(module => ({ default: module.Privacy })));
-const Contact = lazyRetry(() => import("./Contact").then(module => ({ default: module.Contact })));
+const PdfExportModal = lazyRetry(() => import("./components/modals/PdfExportModal").then(module => ({ default: module?.PdfExportModal })));
+const Developers = lazyRetry(() => import("./Developers").then(module => ({ default: module?.Developers })));
+const Terms = lazyRetry(() => import("./components/Terms").then(module => ({ default: module?.Terms })));
+const Privacy = lazyRetry(() => import("./components/Privacy").then(module => ({ default: module?.Privacy })));
+const Contact = lazyRetry(() => import("./Contact").then(module => ({ default: module?.Contact })));
 const About = lazyRetry(() => import("./components/About"));
 
 // Sections
 import { MainRatesGrid } from "./components/rates/MainRatesGrid";
 import { GoldMetalsSection } from "./components/rates/GoldMetalsSection";
-const AdvancedChartsSection = lazyRetry(() => import("./components/charts/AdvancedChartsSection").then(module => ({ default: module.AdvancedChartsSection })));
+const AdvancedChartsSection = lazyRetry(() => import("./components/charts/AdvancedChartsSection").then(module => ({ default: module?.AdvancedChartsSection })));
 import { CurrencyConverterSection } from "./components/CurrencyConverterSection";
-const MoreTabMobile = lazyRetry(() => import("./components/MoreTabMobile").then(module => ({ default: module.MoreTabMobile })));
+const MoreTabMobile = lazyRetry(() => import("./components/MoreTabMobile").then(module => ({ default: module?.MoreTabMobile })));
 
 // Modals
-const CurrencyChartModal = lazyRetry(() => import("./components/modals/CurrencyChartModal").then(module => ({ default: module.CurrencyChartModal })));
-const SettingsModal = lazyRetry(() => import("./components/modals/SettingsModal").then(module => ({ default: module.SettingsModal })));
-const SearchModal = lazyRetry(() => import("./components/modals/SearchModal").then(module => ({ default: module.SearchModal })));
+const CurrencyChartModal = lazyRetry(() => import("./components/modals/CurrencyChartModal").then(module => ({ default: module?.CurrencyChartModal })));
+const SettingsModal = lazyRetry(() => import("./components/modals/SettingsModal").then(module => ({ default: module?.SettingsModal })));
+const SearchModal = lazyRetry(() => import("./components/modals/SearchModal").then(module => ({ default: module?.SearchModal })));
 const AppGuide = lazyRetry(() => import('./components/modals/AppGuide'));
 import { PrintableBulletin } from "./components/PrintableBulletin";
 

@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist dist-server",
     "lint": "tsc --noEmit",
-    "test": "node tests/secret-store.cjs && node tests/config-patch.cjs && node tests/db-read-efficiency.cjs && node tests/history-data.cjs && node tests/history-corrections.cjs && node tests/manual-rate-save.cjs && node tests/monitoring-guard.cjs && node tests/facebook-market-card.cjs && node tests/analytics.cjs && node tests/internal-admin.cjs && node tests/analytics-retention.cjs && node tests/visitor-details.cjs && node tests/tracking-routes.cjs && node tests/worker-url-peer.cjs && node tests/text-extract.cjs && node tests/detect-currency.cjs && node tests/dollar-audit.cjs && node tests/pwa-assets.cjs && node tests/web-improvements.cjs && node tests/i18n.cjs && node tests/intl-format.cjs",
+    "test": "node tests/secret-store.cjs && node tests/config-patch.cjs && node tests/db-read-efficiency.cjs && node tests/history-data.cjs && node tests/history-corrections.cjs && node tests/manual-rate-save.cjs && node tests/monitoring-guard.cjs && node tests/facebook-market-card.cjs && node tests/analytics.cjs && node tests/internal-admin.cjs && node tests/analytics-retention.cjs && node tests/visitor-details.cjs && node tests/tracking-routes.cjs && node tests/worker-url-peer.cjs && node tests/text-extract.cjs && node tests/detect-currency.cjs && node tests/dollar-audit.cjs && node tests/pwa-assets.cjs && node tests/web-improvements.cjs && node tests/i18n.cjs && node tests/intl-format.cjs && node tests/lazy-chunk-recovery.cjs",
     "test:realtime": "node tests/realtime-rates.cjs",
     "start": "NODE_ENV=production node dist-server/server.cjs"
   },

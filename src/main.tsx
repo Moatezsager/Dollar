@@ -45,18 +45,9 @@ try {
       .then(reg => {
         console.log('[SW] Unified Service Worker Registered. Scope:', reg.scope);
         
-        // Listen for new worker updates
-        reg.addEventListener('updatefound', () => {
-          const newWorker = reg.installing;
-          if (newWorker) {
-            newWorker.addEventListener('statechange', () => {
-              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                console.log('[SW] New ServiceWorker installed, activating immediately...');
-                newWorker.postMessage({ type: 'SKIP_WAITING' });
-              }
-            });
-          }
-        });
+        // A waiting worker activates on next navigation; the auto-updater
+        // sends SKIP_WAITING only immediately before its own reload, so a
+        // page never switches builds mid-session.
       })
       .catch(err => {
         console.warn('[SW] Service Worker registration notice:', err?.message || err);

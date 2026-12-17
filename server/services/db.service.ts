@@ -32,9 +32,9 @@ export function clearDbCache() {
 
 import { checkAndAlertIfCritical } from './alert.service';
 
-export async function logErrorArabic(message: string, context = "النظام", stack?: string, url?: string, alertSource: 'server' | 'client' = 'server') {
+export async function logErrorArabic(message: string, context = "النظام", stack?: string, url?: string, alertSource: 'server' | 'client' = 'server', ip?: string) {
   // Fire background alert for critical system issues
-  checkAndAlertIfCritical(message, context, { stack, url, source: alertSource }).catch(() => {});
+  checkAndAlertIfCritical(message, context, { stack, url, source: alertSource, ip }).catch(() => {});
 
   if (!supabase || !supabaseAnonKey || supabaseAnonKey.includes('dummy')) {
     console.error(`[ArabicLog] ${context}: ${message}`);

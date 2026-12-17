@@ -28,7 +28,7 @@ async function main() {
   const appConfig = { terms: [] };
   const reporting = { updateStats(id, price) { events.push(['stat', id, price]); } };
   const events = [], external = [], syncSignals = [];
-  let fail = true, parallelRow, readFail = false, parallelReads = 0;
+  let fail = true, parallelRow, readFail = false, parallelReads = 0, extractedValue = 11.8;
   const supabase = { from(table) {
     let inserted, selectFields = '';
     const query = {
@@ -60,11 +60,13 @@ async function main() {
     './reporting.service': reporting, './rate-history-archive.service': {},
     './alert.service': { checkAndAlertIfCritical: async () => {} }
   });
+  const guard = load('server/services/manual-rate-guard.ts', {});
   const router = load('server/routes/admin/rates.routes.ts', {
+    '../../services/manual-rate-guard': guard,
     express, '../../state': state, '../../config': { appConfig }, '../../services/db.service': service,
     '../../services/reporting.service': reporting, '../../utils/helpers': { ALLOWED_GOLD_IDS: [] },
     '../../socket/socket.service': { getIO: () => null },
-    '../../services/scraper.service': { extractRatesFromText: () => [{ code: 'USD', value: 11.8 }] },
+    '../../services/scraper.service': { extractRatesFromText: () => [{ code: 'USD', value: extractedValue }] },
     '../../services/worker-url': { getWorkerServerUrl: () => 'https://worker.invalid' }
   }, {
     process: { env: { WORKER_SERVER_URL: 'https://worker.invalid', WORKER_INTERNAL_SECRET: 'fixture-only' } },
@@ -75,10 +77,11 @@ async function main() {
     }
   }).createAdminRatesRouter({ broadcastRatesUpdate: prices => events.push(['socket', prices.parallel.USD, prices.parallel.EUR]) });
 
+  let lastBody = null;
   async function submit(path, body) {
     let status = 200;
     await router.stack.find(layer => layer.route?.path === path).route.stack[0].handle({ body }, {
-      status(value) { status = value; return this; }, json() {}
+      status(value) { status = value; return this; }, json(value) { lastBody = value; }
     });
     return status;
   }
@@ -162,6 +165,31 @@ async function main() {
   assert.equal(external.length, externalBefore, 'unchanged price is not published as new');
   assert.equal(await submit('/rates', { updates: { NOPE_COIN: 5 } }), 400, 'unknown code rejected');
   assert.equal(rates.parallel.NOPE_COIN, undefined);
+
+  // Typo guard: 117 instead of ~11.9 saves nothing and explains in Arabic;
+  // the same value with explicit confirmation is a legitimate save.
+  events.length = 0;
+  assert.equal(await submit('/rates', { updates: { USD: 117 } }), 409, 'decimal-point typo blocked');
+  assert.equal(lastBody.needsConfirmation, true);
+  assert.match(lastBody.message, /خطأ مطبعياً/);
+  assert.match(lastBody.message, /confirmLargeChange/);
+  assert.equal(rates.parallel.USD, 11.9, 'blocked typo changed nothing');
+  assert.equal(events.filter(event => event[0] === 'saved').length, 0, 'blocked typo inserted nothing');
+  assert.equal(await submit('/rates', { updates: { USD: 14.5 } }), 200, 'a real ~22% move still saves without confirmation');
+  assert.equal(await submit('/rates', { updates: { USD: 20 }, confirmLargeChange: true }), 200, 'confirmed large change saves');
+  assert.equal(rates.parallel.USD, 20);
+
+  // Same guard on manual-extract: a >25% extracted jump is a 409 until
+  // confirmLargeChange arrives, then it saves.
+  extractedValue = 30;
+  assert.equal(await submit('/manual-extract', { text: 'الدولار 30' }), 409,
+    'unconfirmed >25% extracted jump blocked');
+  assert.equal(lastBody.needsConfirmation, true);
+  assert.equal(rates.parallel.USD, 20, 'blocked extraction changed nothing');
+  assert.equal(await submit('/manual-extract',
+    { text: 'الدولار 30', confirmLargeChange: true }), 200,
+    'confirmed >25% extracted jump saves');
+  assert.equal(rates.parallel.USD, 30);
 
   console.log('PASS manual persistence, price logs, Socket.IO publication, saved prices on Worker requests, timestamp-based override protection and newer-Worker merge on manual save');
 }

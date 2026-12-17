@@ -32,7 +32,7 @@ async function main() {
     'social.service': `const work = async () => { await globalThis.__httpLifecycle.work('telegram'); return true; };
       export const broadcastOfficialRates = work; export const broadcastRateChanges = work; export const forwardVisitorMessageToTelegram = work;
       export const getOrInitTelegramManager = () => ({ sendFile:work,sendMessage:work,isConnected:()=>true,fetchMessages:async()=>[] });`,
-    'alert.service': 'export const sendCriticalErrorAlert = async () => { await globalThis.__httpLifecycle.work("alert"); return true; };',
+    'alert.service': 'export const sendCriticalErrorAlert = async () => { await globalThis.__httpLifecycle.work("alert"); return true; }; export const clientErrorRateLimited = () => false;',
     'socket.service': 'export const broadcastRatesUpdate = () => {}; export const getIO = () => null;',
     'weekly-harvest.service': 'export const readWeeklyHarvest = async () => { await globalThis.__httpLifecycle.work("harvest"); return {items:[]}; };',
     'analytics.service': 'export const readAnalytics = async () => ({});',

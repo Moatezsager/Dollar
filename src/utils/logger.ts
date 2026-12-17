@@ -40,6 +40,17 @@ export const logErrorToServer = async (error: Error | string | unknown, context?
       return;
     }
 
+    // One report per identical error per minute in this tab session, so a
+    // render loop or repeated reloads cannot flood the server log or
+    // inflate the admin crash counter. Other visitors still report theirs.
+    try {
+      const signature = `${context || 'General'}|${message}`.slice(0, 300);
+      const key = 'errlog:' + signature;
+      const last = Number(sessionStorage.getItem(key) || 0);
+      if (Date.now() - last < 60000) return;
+      sessionStorage.setItem(key, String(Date.now()));
+    } catch { /* storage unavailable: report as before */ }
+
     await fetch('/api/logs/error', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -5,43 +5,137 @@ import { PriceSnapshot, priceChanges, priceDigest, tripoliTime, isQuietTime, DEF
 import { db, supabase, supabaseAnonKey } from '../db';
 import { encodeSecretString, decodeSecretString } from './secret-store';
 
-// VAPID Keys setup
-export let vapidKeys = { publicKey: '', privateKey: '' };
+// VAPID keys, most stable source first:
+// 1. Render env vars (validated; a malformed pair warns and falls through
+//    instead of crashing the server in setVapidDetails).
+// 2. Supabase server_config (encrypted like other credentials), so keys
+//    survive Render redeploys even when the env vars were never set: the
+//    first boot stores its candidate insert-only and adopts the stored
+//    row, so overlapping instances converge on one pair.
+// 3. Local SQLite (development / cloud unreachable).
+// The exported object identity never changes; fields are mutated so every
+// importer sees the adopted pair.
+export const vapidKeys = { publicKey: '', privateKey: '' };
+export let vapidKeySource: 'env' | 'supabase' | 'sqlite' | 'generated' | 'none' = 'none';
 
-if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
-  vapidKeys = {
-    publicKey: process.env.VAPID_PUBLIC_KEY,
-    privateKey: process.env.VAPID_PRIVATE_KEY
-  };
-  console.log('[Push] Using VAPID keys from environment variables (stable).');
-} else {
-  // Fallback: read from SQLite (local development)
-  const storedKeys = db.prepare('SELECT value FROM server_config WHERE key = ?').get('vapid_keys') as any;
-  if (storedKeys) {
-    try {
-      vapidKeys = JSON.parse(decodeSecretString(storedKeys.value));
-      console.log('[Push] Using VAPID keys from SQLite (local dev).');
-    } catch {
-      vapidKeys = webpush.generateVAPIDKeys();
-      db.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run('vapid_keys', encodeSecretString(JSON.stringify(vapidKeys)));
-    }
+function validVapidPair(pair: any): pair is { publicKey: string; privateKey: string } {
+  if (!pair || typeof pair.publicKey !== 'string' || typeof pair.privateKey !== 'string') return false;
+  try {
+    const pub = Buffer.from(pair.publicKey, 'base64url');
+    const priv = Buffer.from(pair.privateKey, 'base64url');
+    return pub.length === 65 && pub[0] === 4 && priv.length === 32;
+  } catch { return false; }
+}
+
+function applyVapidKeys(pair: { publicKey: string; privateKey: string }, source: typeof vapidKeySource): boolean {
+  const subject = (process.env.VAPID_SUBJECT || '').trim();
+  try {
+    webpush.setVapidDetails(
+      /^(mailto:|https:\/\/)/.test(subject) ? subject : 'mailto:admin@dinar-index.com',
+      pair.publicKey, pair.privateKey);
+  } catch {
+    console.warn('[Push] VAPID keys were rejected; Push is disabled until they are fixed. No key values are logged.');
+    vapidKeys.publicKey = ''; vapidKeys.privateKey = ''; vapidKeySource = 'none';
+    return false;
+  }
+  vapidKeys.publicKey = pair.publicKey;
+  vapidKeys.privateKey = pair.privateKey;
+  vapidKeySource = source;
+  console.log(`[Push] VAPID keys ready (source: ${source}).`);
+  return true;
+}
+
+function readLocalVapidKeys(): { publicKey: string; privateKey: string } | null {
+  try {
+    const row = db.prepare('SELECT value FROM server_config WHERE key = ?').get('vapid_keys') as any;
+    if (!row) return null;
+    const parsed = JSON.parse(decodeSecretString(row.value));
+    return parsed?.publicKey && parsed?.privateKey ? parsed : null;
+  } catch { return null; }
+}
+
+function saveLocalVapidKeys(pair: { publicKey: string; privateKey: string }) {
+  try {
+    db.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)')
+      .run('vapid_keys', encodeSecretString(JSON.stringify(pair)));
+  } catch { /* local cache only; cloud/env remain authoritative */ }
+}
+
+const envPair = { publicKey: (process.env.VAPID_PUBLIC_KEY || '').trim(), privateKey: (process.env.VAPID_PRIVATE_KEY || '').trim() };
+let vapidCandidate: { publicKey: string; privateKey: string } | null = null;
+
+if (envPair.publicKey || envPair.privateKey) {
+  if (validVapidPair(envPair)) {
+    vapidCandidate = envPair;
+    applyVapidKeys(envPair, 'env');
   } else {
-    vapidKeys = webpush.generateVAPIDKeys();
-    db.prepare('INSERT INTO server_config (key, value) VALUES (?, ?)').run('vapid_keys', encodeSecretString(JSON.stringify(vapidKeys)));
-    console.log('[Push] Generated new VAPID keys and saved to SQLite.');
-    console.warn('[Push] WARNING: Add VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY to Render env vars to make them permanent!');
-    console.warn('[Push] PUBLIC_KEY=' + vapidKeys.publicKey);
+    console.warn('[Push] VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY are incomplete or malformed; falling back to stored keys. Fix or remove both in Render.');
   }
 }
 
-if (vapidKeys.publicKey && vapidKeys.privateKey) {
-  webpush.setVapidDetails(
-    'mailto:admin@dinar-index.com',
-    vapidKeys.publicKey,
-    vapidKeys.privateKey
-  );
-  console.log('[Push] VAPID public key:', vapidKeys.publicKey.substring(0, 20) + '...');
+if (!vapidCandidate) {
+  const local = readLocalVapidKeys();
+  if (local) {
+    vapidCandidate = local;
+    applyVapidKeys(local, 'sqlite');
+  }
 }
+
+const cloudVapidAvailable = !!(supabase && supabaseAnonKey && !supabaseAnonKey.includes('dummy'));
+
+/** Resolves once the stable pair is settled; never rejects. */
+export const vapidReady: Promise<void> = (async () => {
+  if ((vapidKeySource as string) === 'env') return;
+  if (!cloudVapidAvailable) {
+    if (!vapidCandidate) {
+      vapidCandidate = webpush.generateVAPIDKeys();
+      saveLocalVapidKeys(vapidCandidate);
+      applyVapidKeys(vapidCandidate, 'generated');
+      console.warn('[Push] Generated local VAPID keys; without Supabase or Render env vars they will not survive a redeploy.');
+    }
+    return;
+  }
+  try {
+    const readCloud = async () => {
+      const { data, error } = await supabase!.from('server_config')
+        .select('value').eq('key', 'vapid_keys')
+        .abortSignal(AbortSignal.timeout(10000)).maybeSingle();
+      if (error) throw new Error('cloud read failed');
+      if (!data?.value) return null;
+      const parsed = JSON.parse(decodeSecretString(data.value));
+      return parsed?.publicKey && parsed?.privateKey ? parsed : null;
+    };
+    let cloud = await readCloud();
+    if (!cloud) {
+      // First stable boot: our candidate (existing local pair if any, so
+      // current subscribers keep working) becomes canonical, insert-only.
+      const candidate = vapidCandidate && validVapidPair(vapidCandidate) ? vapidCandidate : webpush.generateVAPIDKeys();
+      const { error } = await supabase!.from('server_config')
+        .upsert({ key: 'vapid_keys', value: encodeSecretString(JSON.stringify(candidate)) },
+          { onConflict: 'key', ignoreDuplicates: true })
+        .abortSignal(AbortSignal.timeout(10000));
+      if (error) throw new Error('cloud write failed');
+      cloud = await readCloud();
+      if (!cloud) cloud = candidate;
+    }
+    if (cloud.publicKey !== vapidKeys.publicKey) {
+      saveLocalVapidKeys(cloud);
+      applyVapidKeys(cloud, 'supabase');
+    } else {
+      vapidKeySource = 'supabase';
+      console.log('[Push] VAPID keys confirmed stable in Supabase.');
+    }
+  } catch {
+    // Cloud unreachable or stored value unreadable: keep the local pair and
+    // never overwrite the cloud row blindly.
+    if (!vapidCandidate) {
+      vapidCandidate = webpush.generateVAPIDKeys();
+      saveLocalVapidKeys(vapidCandidate);
+      applyVapidKeys(vapidCandidate, 'generated');
+    }
+    console.warn('[Push] Could not confirm VAPID keys in Supabase; using the local pair for this run.');
+  }
+})();
 
 type SubscriptionRow = {endpoint: string; p256dh: string; auth: string};
 type PushResult = {total: number; sent: number; failed: number; removed: number};

@@ -14,8 +14,42 @@ export interface CriticalAlertOptions {
 // In-memory cache to debounce identical alerts (prevents flooding)
 const recentAlerts = new Map<string, number>();
 const ALERT_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes per unique alert signature
+// Visitor render-crash aggregation: alert once when crashes repeat inside a
+// short window, then stay quiet for a cooldown while counting further
+// crashes so the next alert reports how many were suppressed. One visitor
+// reloading, or a public-endpoint flood, must not page the admin repeatedly.
+const CLIENT_CRASH_WINDOW_MS = 5 * 60 * 1000;
+const CLIENT_CRASH_THRESHOLD = 3;
+const CLIENT_CRASH_COOLDOWN_MS = 30 * 60 * 1000;
+const CLIENT_CRASH_RETRY_MS = 5 * 60 * 1000;
 let clientCrashWindow = 0;
 let clientCrashCount = 0;
+let clientCrashSuppressed = 0;
+let clientCrashCooldownUntil = 0;
+let clientCrashPending = false; // threshold met but delivery failed: retry on next crash
+
+// Per-IP cap for the public client-error endpoint: bounds Supabase writes
+// and alert counting from a single source. In-memory and tiny on purpose.
+const CLIENT_ERROR_LIMIT = 10;
+const CLIENT_ERROR_WINDOW_MS = 60 * 1000;
+const clientErrorHits = new Map<string, { windowStart: number; count: number }>();
+
+export function clientErrorRateLimited(ip: string, now = Date.now()): boolean {
+  const key = (ip || 'unknown').slice(0, 64);
+  const hit = clientErrorHits.get(key);
+  if (!hit || now - hit.windowStart >= CLIENT_ERROR_WINDOW_MS) {
+    clientErrorHits.set(key, { windowStart: now, count: 1 });
+    if (clientErrorHits.size > 1000) {
+      for (const [k, v] of clientErrorHits) {
+        if (now - v.windowStart >= CLIENT_ERROR_WINDOW_MS) clientErrorHits.delete(k);
+      }
+      while (clientErrorHits.size > 1000) clientErrorHits.delete(clientErrorHits.keys().next().value!);
+    }
+    return false;
+  }
+  hit.count += 1;
+  return hit.count > CLIENT_ERROR_LIMIT;
+}
 
 // Normal/benign patterns that MUST NEVER trigger alerts (pure noise)
 const IGNORED_PATTERNS = [
@@ -147,18 +181,26 @@ export async function checkAndAlertIfCritical(error: any, context = "النظا�
   const isDbFailure = !fromClient && /supabase|database|قاعدة البيانات|relation.*does not exist/i.test(errMsg)
     && /fail|error|timeout|timed out|enotfound|permission|does not exist|فشل|تعذر|خطأ/i.test(errMsg)
     && !errMsg.includes('dummy');
-  const isReactCrash = context.includes('ErrorBoundary');
+  const isReactCrash = /ErrorBoundary|createRoot/.test(context);
   const isSecurity = !fromClient && (context.includes('Security') || context.includes('Rate Limit'));
   const isMemory = !fromClient && /out of memory|enospc/i.test(errMsg);
 
+  let crashSummary = '';
   if (fromClient) {
     if (!isReactCrash) return;
     const now = Date.now();
-    if (now - clientCrashWindow > 5 * 60 * 1000) {
+    if (now < clientCrashCooldownUntil) {
+      clientCrashSuppressed += 1;
+      return;
+    }
+    if (now - clientCrashWindow > CLIENT_CRASH_WINDOW_MS && !clientCrashPending) {
       clientCrashWindow = now;
       clientCrashCount = 0;
     }
-    if (++clientCrashCount < 3) return;
+    if (++clientCrashCount < CLIENT_CRASH_THRESHOLD && !clientCrashPending) return;
+    crashSummary = `تكرر انهيار العرض ${clientCrashCount} مرات خلال 5 دقائق`
+      + (clientCrashSuppressed > 0 ? `، إضافة إلى ${clientCrashSuppressed} انهياراً جُمعت دون تنبيه أثناء التهدئة السابقة` : '')
+      + '.';
   } else if (!isFatalCrash && !isDbFailure && !isMemory
     && IGNORED_PATTERNS.some(pattern => pattern.test(errMsg) || pattern.test(context))) {
     return;
@@ -172,13 +214,13 @@ export async function checkAndAlertIfCritical(error: any, context = "النظا�
       actionHint = "تحقق من اتصال قاعدة البيانات Supabase ومفاتيح الوصول في Render.";
       description = "تعذر الاتصال بقاعدة البيانات أو تنفيذ استعلامات النظام الرئيسية.";
     } else if (isReactCrash) {
-      actionHint = "حدث خطأ غير متوقع في واجهة المستخدم لدى أحد الزوار (React ErrorBoundary).";
-      description = "انهيار في عرض الصفحة للزائر.";
+      actionHint = "حدث خطأ غير متوقع في واجهة المستخدم لدى الزوار. افحص آخر نشر وحزمة الزوار، ولن يتكرر هذا التنبيه قبل 30 دقيقة.";
+      description = `انهيار في عرض الصفحة للزائر. ${crashSummary}`;
     } else if (isSecurity) {
       actionHint = "مراقبة عناوين IP والتحقق من عدم وجود محاولات تخمين كلمات المرور.";
     }
 
-    await sendCriticalErrorAlert({
+    const sent = await sendCriticalErrorAlert({
       title: isSecurity ? "درع الأمان | تنبيه أمني" : "تنبيه نظام حرج",
       context,
       severity: isSecurity ? 'security' : isFatalCrash || isDbFailure || isMemory ? 'critical' : 'warning',
@@ -188,5 +230,16 @@ export async function checkAndAlertIfCritical(error: any, context = "النظا�
       url: details?.url,
       ip: details?.ip
     });
+    if (isReactCrash && fromClient) {
+      // Cooldown after a delivered alert; a failed delivery retries after a
+      // short pause instead of hammering Telegram on every further crash.
+      clientCrashCooldownUntil = Date.now() + (sent ? CLIENT_CRASH_COOLDOWN_MS : CLIENT_CRASH_RETRY_MS);
+      clientCrashPending = !sent;
+      if (sent) {
+        clientCrashCount = 0;
+        clientCrashWindow = 0;
+        clientCrashSuppressed = 0;
+      }
+    }
   }
 }

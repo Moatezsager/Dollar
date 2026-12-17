@@ -24,6 +24,7 @@ import {
 import { updateStats } from '../../services/reporting.service';
 import { getIO } from '../../socket/socket.service';
 import { ALLOWED_GOLD_IDS } from '../../utils/helpers';
+import { findSuspiciousManualRates, suspiciousManualRatesMessage } from '../../services/manual-rate-guard';
 
 const ADMIN_CURRENCY_LABELS: Record<string, { name: string; flag: string }> = {
   USD: { name: "دولار أمريكي (كاش)", flag: "us" },
@@ -292,7 +293,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
   // Manual Extract
   router.post('/manual-extract', serializeManualPriceWrite(async (req, res) => {
     try {
-      const { text, publishToSocial } = req.body || {};
+      const { text, publishToSocial, confirmLargeChange } = req.body || {};
       const shouldPublishToSocial = publishToSocial === true;
       if (typeof text !== 'string' || !text.trim()) {
         return res.status(400).json({ success: false, message: "Text is required" });
@@ -318,6 +319,19 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
 
       if (!rates.lastUpdated || !(rates.parallel?.USD >= 5.5)) {
         await initializeRatesFromDB(true);
+      }
+
+      // Typo guard: an implausible jump saves nothing until confirmed.
+      if (confirmLargeChange !== true) {
+        const suspicious = findSuspiciousManualRates(
+          extracted.map(item => ({ code: item.code, value: item.value })),
+          rates.parallel, appConfig.terms);
+        if (suspicious.length) {
+          return res.status(409).json({
+            success: false, needsConfirmation: true, suspicious,
+            message: suspiciousManualRatesMessage(suspicious)
+          });
+        }
       }
 
       const snapshot = snapshotParallelState();
@@ -559,7 +573,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
   // Manual Rates update
   router.post('/rates', serializeManualPriceWrite(async (req, res) => {
     try {
-      const { updates, publishToSocial, queueAfterSave } = req.body || {};
+      const { updates, publishToSocial, queueAfterSave, confirmLargeChange } = req.body || {};
       const shouldPublishToSocial = publishToSocial === true;
 
       if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
@@ -586,6 +600,19 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       // Ensure memory snapshot includes current DB rates (e.g. reference USD) before merging partial updates.
       if (!rates.lastUpdated || !(rates.parallel?.USD >= 5.5)) {
         await initializeRatesFromDB(true);
+      }
+
+      // Typo guard: an implausible jump saves nothing until confirmed.
+      if (confirmLargeChange !== true) {
+        const suspicious = findSuspiciousManualRates(
+          validEntries.map(([code, value]) => ({ code, value, name: ADMIN_CURRENCY_LABELS[code]?.name })),
+          rates.parallel, appConfig.terms);
+        if (suspicious.length) {
+          return res.status(409).json({
+            success: false, needsConfirmation: true, suspicious,
+            message: suspiciousManualRatesMessage(suspicious)
+          });
+        }
       }
 
       const snapshot = snapshotParallelState();

@@ -3,6 +3,7 @@ import { rates } from "../state";
 import { appConfig } from "../config";
 import { serverStartTime, getAppBuildSignature } from "../utils/version";
 import { logErrorArabic } from "../services/db.service";
+import { clientErrorRateLimited } from "../services/alert.service";
 import { getOrInitTelegramManager } from "../services/social.service";
 // Note: activeClient (GramJS) is no longer managed by the Web Server.
 // Telegram connections are handled exclusively by the Worker Server.
@@ -81,6 +82,11 @@ router.post("/logs/error", async (req: express.Request, res: express.Response) =
   const url = bounded(req.body?.url, 500);
   const userAgent = bounded(req.body?.userAgent, 500);
   if (!message) return res.status(400).json({ success: false, error: 'message is required' });
+  // Public endpoint: cap one source so a flood cannot fill error_logs or
+  // manufacture repeated admin alerts. Real visitors report rarely.
+  if (clientErrorRateLimited(req.ip || '')) {
+    return res.status(429).json({ success: false, error: 'تقارير أخطاء كثيرة من هذا المصدر؛ أعد المحاولة لاحقاً.' });
+  }
   
   let arabicMessage = message;
   if (message?.includes("Failed to fetch")) arabicMessage = "فشل في جلب البيانات من السيرفر (مشكلة اتصال)";
@@ -96,7 +102,7 @@ router.post("/logs/error", async (req: express.Request, res: express.Response) =
   if (stack) console.error(`Stack: ${stack}`);
   console.error("-------------------\n");
 
-  await logErrorArabic(arabicMessage || message, context || "تطبيق العميل", stack, url, 'client');
+  await logErrorArabic(arabicMessage || message, context || "تطبيق العميل", stack, url, 'client', req.ip || undefined);
   if (res.headersSent || res.destroyed) return;
   res.status(200).json({ success: true });
 });

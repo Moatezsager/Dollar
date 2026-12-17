@@ -107,6 +107,7 @@ async function main() {
     '../../socket/socket.service': { getIO: () => null },
     '../../utils/helpers': { obfuscateData: v => v },
     '../../services/worker-maintenance.service': { requestWorkerMaintenance: async () => {} },
+    '../../services/manual-rate-guard': load('server/services/manual-rate-guard.ts', {}),
   }).createAdminDatabaseRouter({ broadcastRatesUpdate() {}, clearUserLogs() {} });
   assert.equal((await call(dbRouter, 'get', '/records/:market/:currency',
     { params: { market: 'bogus', currency: 'USD' } })).status, 400);

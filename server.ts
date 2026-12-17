@@ -18,6 +18,7 @@ import { loadConfigFromSupabase } from "./server/config";
 import { loadRecentBroadcastTimestamps } from "./server/services/social.service";
 import { rates } from "./server/state";
 import { getWorkerServerUrl } from "./server/services/worker-url";
+import { checkAndAlertIfCritical } from "./server/services/alert.service";
 
 // ─── Environment Validation on Bootstrap ───
 if (process.env.NODE_ENV === "production") {
@@ -52,8 +53,15 @@ process.on("unhandledRejection", async (reason, promise) => {
 
 process.on("uncaughtException", async (error) => {
   console.error("Uncaught Exception:", error);
-  await logErrorArabic(`خطأ فادح في السيرفر: ${error.message}`, "uncaughtException", error.stack || "");
-  setTimeout(() => process.exit(1), 1000);
+  // Deliver the admin alert before exiting (bounded), otherwise the exit
+  // kills the in-flight Telegram request. logErrorArabic then records it;
+  // its duplicate alert is suppressed by the alert cooldown signature.
+  await Promise.race([
+    checkAndAlertIfCritical(error.message, "uncaughtException", { stack: error.stack || "" }).catch(() => {}),
+    new Promise(resolve => setTimeout(resolve, 3000)),
+  ]);
+  await logErrorArabic(`خطأ فادح في السيرفر: ${error.message}`, "uncaughtException", error.stack || "").catch(() => {});
+  process.exit(1);
 });
 
 // ─── Graceful Shutdown ───
@@ -106,8 +114,12 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
+startServer().catch(async (err) => {
   console.error("Failed to start server:", err);
+  await Promise.race([
+    checkAndAlertIfCritical(`فشل إقلاع خدمة Dollar: ${err?.message || err}`, "uncaughtException startup", { stack: err?.stack || "" }).catch(() => {}),
+    new Promise(resolve => setTimeout(resolve, 3000)),
+  ]);
   process.exit(1);
 });
 

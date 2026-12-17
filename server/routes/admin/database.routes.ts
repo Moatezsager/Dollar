@@ -13,6 +13,7 @@ import { fetchHistoryFromSupabase } from '../../services/db.service';
 import { getIO } from '../../socket/socket.service';
 import { obfuscateData } from '../../utils/helpers';
 import { requestWorkerMaintenance } from '../../services/worker-maintenance.service';
+import { findSuspiciousManualRates, suspiciousManualRatesMessage } from '../../services/manual-rate-guard';
 
 export interface AdminDatabaseDeps {
   broadcastRatesUpdate: (rates: Rates) => void;
@@ -77,7 +78,7 @@ export function createAdminDatabaseRouter(deps: AdminDatabaseDeps): express.Rout
 
   router.put('/records/:market/:id', async (req: express.Request, res: express.Response) => {
     const { market, id } = req.params;
-    const { currency, value } = req.body;
+    const { currency, value, confirmLargeChange } = req.body || {};
     const table = market === 'official' ? 'official_rates' : 'parallel_rates';
     const numericValue = typeof value === 'number' || typeof value === 'string' && value.trim() ? Number(value) : NaN;
     if (!['official', 'parallel'].includes(market) || typeof currency !== 'string' || !/^[A-Z][A-Z0-9_]{0,39}$/.test(currency) || !Number.isFinite(numericValue) || numericValue <= 0 || numericValue > 10000000) {
@@ -103,6 +104,26 @@ export function createAdminDatabaseRouter(deps: AdminDatabaseDeps): express.Rout
         return res.status(400).json({ success: false, message: 'هذا الصنف غير موجود في هذا السجل أصلاً' });
       }
       
+      // Typo guard: block a correction far from both the stored value and
+      // the live price, but always allow fixing a wrong stored value back
+      // toward the live price. Confirmation overrides with a clear message.
+      if (confirmLargeChange !== true) {
+        const storedValue = currency === 'USD' ? (existing.usd ?? existing.rates?.USD) : existing.rates?.[currency];
+        const liveValue = (market === 'official' ? rates.official : rates.parallel)?.[currency];
+        const nearLive = typeof liveValue === 'number' && liveValue > 0
+          && findSuspiciousManualRates([{ code: currency, value: numericValue }], { [currency]: liveValue }, appConfig.terms).length === 0;
+        const suspicious = nearLive ? [] : findSuspiciousManualRates(
+          [{ code: currency, value: numericValue }],
+          { [currency]: typeof storedValue === 'number' ? storedValue : undefined },
+          appConfig.terms);
+        if (suspicious.length) {
+          return res.status(409).json({
+            success: false, needsConfirmation: true, suspicious,
+            message: suspiciousManualRatesMessage(suspicious)
+          });
+        }
+      }
+
       const updatedRates = { ...existing.rates, [currency]: numericValue };
       
       const { data: updatedRows, error: updateError } = await supabase

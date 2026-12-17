@@ -3,14 +3,19 @@ import rateLimit from "express-rate-limit";
 import path from "path";
 import fs from "fs";
 import { db, supabase, supabaseAnonKey } from "../db";
-import { vapidKeys, validPushSubscription, validPushEndpoint, invalidatePushSubscribers } from "../services/push.service";
+import { vapidKeys, vapidReady, validPushSubscription, validPushEndpoint, invalidatePushSubscribers } from "../services/push.service";
 
 const router = express.Router();
 const subscribeLimiter = rateLimit({windowMs: 60 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false,
   message: {success: false, error: 'طلبات كثيرة. أعد المحاولة لاحقًا.'}});
 
-router.get("/push/public-key", (_req, res) => {
+router.get("/push/public-key", async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  // First seconds after boot may still be settling the stable key pair.
+  if (!vapidKeys.publicKey) {
+    await Promise.race([vapidReady, new Promise(resolve => setTimeout(resolve, 3000))]);
+  }
+  if (res.headersSent || res.destroyed) return;
   res.json({publicKey: vapidKeys.publicKey || ''});
 });
 

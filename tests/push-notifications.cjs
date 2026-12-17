@@ -38,9 +38,23 @@ async function main() {
   const db = new Database(':memory:');
   db.exec("CREATE TABLE server_config(key TEXT PRIMARY KEY, value TEXT); CREATE TABLE push_subscriptions(endpoint TEXT PRIMARY KEY,p256dh TEXT,auth TEXT,created_at TEXT,last_active TEXT)");
   let remote = [], remoteFailure = false, queries = 0, sends = [], active = 0, maxActive = 0;
+  let cloudConfig = {};
   global.__pushTest = {
     db, config: {terms: []},
     supabase: {from(table) {
+      if (table === 'server_config') {
+        let operation = 'select', values;
+        const query = {
+          select() {return query;}, eq() {return query;}, maybeSingle() {return query;},
+          upsert(data, options) {operation='upsert'; values=data; assert.equal(options.ignoreDuplicates, true, 'cloud VAPID insert must be insert-only'); return query;},
+          abortSignal(signal) {assert(signal); return query;},
+          then(resolve, reject) {
+            if (operation === 'upsert' && !(values.key in cloudConfig)) cloudConfig[values.key] = values.value;
+            return Promise.resolve({data: cloudConfig.vapid_keys ? {value: cloudConfig.vapid_keys} : null, error: null}).then(resolve, reject);
+          },
+        };
+        return query;
+      }
       assert.equal(table, 'push_subscriptions');
       let offset = 0, end = 999, operation = 'select', values, filters = [];
       const query = {
@@ -89,6 +103,10 @@ async function main() {
       config: 'export const appConfig=globalThis.__pushTest.config;',
       'web-push': 'export default globalThis.__pushTest.webpush;',
     }));
+    await web.vapidReady;
+    assert.equal(web.vapidKeySource, 'supabase', 'generated VAPID pair persists to Supabase without Render env vars');
+    assert(cloudConfig.vapid_keys, 'cloud VAPID row stored');
+    assert.equal(web.vapidKeys.publicKey, keys.p256dh, 'candidate pair adopted unchanged');
     assert.equal(web.priceChanges(snapshot(now),snapshot(now,9.049)).length,0);
     assert.equal(web.priceChanges(snapshot(now),snapshot(now,9.05,10.06)).length,2);
     assert.equal(web.RATE_PUSH_MAX_DAILY,3);

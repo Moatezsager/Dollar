@@ -29,7 +29,13 @@ async function main() {
     '../../services/worker-maintenance.service': { requestWorkerMaintenance: async () => {} },
     '../../services/social.service': { broadcastRateChanges: async () => { publishes++; } },
     '../../socket/socket.service': { getIO: () => ({ emit: (event, data) => events.push({ event, data }) }) },
-    '../../utils/helpers': { obfuscateData: value => value }
+    '../../utils/helpers': { obfuscateData: value => value },
+    '../../services/manual-rate-guard': (() => {
+      const guardMod = { exports: {} };
+      vm.runInNewContext(transformSync(fs.readFileSync('server/services/manual-rate-guard.ts', 'utf8'), { loader: 'ts', format: 'cjs' }).code,
+        { module: guardMod, exports: guardMod.exports, console, require: name => { throw Error(name); } });
+      return guardMod.exports;
+    })()
   };
   const mod = { exports: {} };
   vm.runInNewContext(transformSync(fs.readFileSync('server/routes/admin/database.routes.ts', 'utf8'), { loader: 'ts', format: 'cjs' }).code,
@@ -56,6 +62,15 @@ async function main() {
     assert.equal((await send('PUT', 'old', { currency: '__proto__', value: 10 })).status, 400);
     assert.equal((await send('PUT', 'old', { currency: 'GBP', value: 12 })).status, 400, 'correction cannot invent an absent item');
     assert.equal((await send('PUT', 'old', { currency: 'USD', value: 99999999 })).status, 400, 'absurd correction value rejected');
+    const typo = await send('PUT', 'old', { currency: 'USD', value: 106.2 });
+    assert.equal(typo.status, 409, 'correction typo far from stored and live prices needs confirmation');
+    assert.equal(typo.data.needsConfirmation, true);
+    assert.match(typo.data.message, /خطأ مطبعياً/);
+    assert.equal(rows[0].rates.USD, 10.02, 'blocked correction wrote nothing');
+    assert.equal((await send('PUT', 'old', { currency: 'USD', value: 106.2, confirmLargeChange: true })).status, 200, 'confirmed correction saves');
+    assert.equal(rows[0].rates.USD, 106.2);
+    assert.equal((await send('PUT', 'old', { currency: 'USD', value: 10.05 })).status, 200, 'fixing a wrong stored value back toward the live price needs no confirmation');
+    assert.equal(rows[0].rates.USD, 10.05);
     assert.equal((await send('DELETE', 'old', null, 'invalid')).status, 400);
     const before = events.length; failure = true;
     assert.equal((await send('PUT', 'old', { currency: 'USD', value: 10 })).status, 500);
@@ -66,7 +81,7 @@ async function main() {
     const partial = await send('PUT', 'new', { currency: 'USD', value: 10.11 });
     assert.equal(partial.data.success, true); assert.equal(partial.data.historyUpdated, false);
     assert.equal(events.length, before + 1, 'Unavailable history must not clear client charts');
-    assert.equal(invalidations, 4);
+    assert.equal(invalidations, 6);
     historyFailure = false;
     rows = Array.from({ length: 151 }, (_, i) => ({ id: String(i), usd: 10, rates: { USD: 10 },
       recorded_at: new Date(Date.parse('2026-10-01T00:00:00Z') + i * 3600000).toISOString() }));

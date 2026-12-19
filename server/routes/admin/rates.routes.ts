@@ -427,7 +427,7 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
           .map(item => ({ ...item, newVal: saved[item.id] }));
         if (publishUpdates.length > 0) {
           try {
-            await notifyWorkerManualBroadcast(publishUpdates, 'all', shouldPublishToSocial ? 2500 : 10000, !shouldPublishToSocial);
+            await notifyWorkerManualBroadcast(publishUpdates, 'all', 10000, true);
             socialPublished = true;
           } catch (e: any) {
             console.error("[Manual Extract Broadcast Error]:", e);
@@ -744,10 +744,13 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
       let socialPublished = false;
       let socialWarning: string | undefined;
 
-      if ((shouldPublishToSocial || queueAfterSave === true) && changedCurrencies.length > 0) {
+      // Owner policy: manual/extract saves always merge into Worker's
+      // automatic queue (quiet hours/cooldown), never immediate publish.
+      void shouldPublishToSocial; void queueAfterSave;
+      if (changedCurrencies.length > 0) {
         try {
           console.log(`[Admin Update] Optional social publish requested for ${changedCurrencies.length} updates...`);
-          await notifyWorkerManualBroadcast(changedCurrencies, 'all', shouldPublishToSocial ? 2500 : 10000, !shouldPublishToSocial);
+          await notifyWorkerManualBroadcast(changedCurrencies, 'all', 10000, true);
           socialPublished = true;
         } catch (err: any) {
           console.error("[Admin Update] Optional social broadcast error:", err);
@@ -759,15 +762,11 @@ export function createAdminRatesRouter(deps: AdminRatesDeps): express.Router {
 
       const savedCount = validEntries.length;
       const unchangedNote = unchangedCount ? ` (${unchangedCount} دون تغيير فلم يُجدَّد وقته)` : '';
-      const message = shouldPublishToSocial
-        ? socialPublished
-          ? `تم حفظ ${savedCount} سعر وتحديث شاشات الزوار وإرسال طلب النشر لمنصات التواصل بنجاح.`
-          : `تم حفظ ${savedCount} سعر وتحديث شاشات الزوار، لكن تعذر تأكيد النشر على منصات التواصل.`
-        : queueAfterSave === true && socialPublished
-          ? `تم حفظ ${savedCount} سعر وإرسال التحديثات إلى طابور Worker.`
-          : queueAfterSave === true && socialWarning
-            ? `تم حفظ ${savedCount} سعر، وتعذر تأكيد إضافتها إلى الطابور.`
-            : `تم حفظ ${savedCount} سعر في قاعدة البيانات وتحديث شاشات الزوار مباشرة.${unchangedNote}`;
+      const message = socialPublished
+        ? `تم حفظ ${savedCount} سعر ودمج المتغير منها في طابور النشر التلقائي.${unchangedNote}`
+        : socialWarning
+          ? `تم حفظ ${savedCount} سعر، وتعذر تأكيد إضافتها إلى الطابور.${unchangedNote}`
+          : `تم حفظ ${savedCount} سعر في قاعدة البيانات وتحديث شاشات الزوار مباشرة.${unchangedNote}`;
 
       res.json({
         success: true,

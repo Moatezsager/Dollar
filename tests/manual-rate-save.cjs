@@ -72,7 +72,7 @@ async function main() {
     process: { env: { WORKER_SERVER_URL: 'https://worker.invalid', WORKER_INTERNAL_SECRET: 'fixture-only' } },
     fetch: async (url, init) => {
       assert.match(url, /^https:\/\/worker\.invalid\/api\/internal\/(manual-broadcast|queue-saved-rates)$/);
-      external.push(JSON.parse(init.body).updates);
+      external.push({ url, updates: JSON.parse(init.body).updates });
       return { ok: true, json: async () => ({ success: true }) };
     }
   }).createAdminRatesRouter({ broadcastRatesUpdate: prices => events.push(['socket', prices.parallel.USD, prices.parallel.EUR]) });
@@ -100,7 +100,8 @@ async function main() {
   assert.equal(events[0][0], 'saved');
   assert.equal(events[0][1].usd, 11.8);
   assert.equal(events.find(event => event[0] === 'logs')[1][0].new_price, 11.8);
-  assert.equal(external[0][0].newVal, 11.8);
+  assert.equal(external[0].updates[0].newVal, 11.8);
+  assert.match(external[0].url, /queue-saved-rates$/, 'manual extract merges into automatic queue');
   const manualTime = Date.parse(rates.lastChanged.parallel.USD);
 
   parallelRow = { usd: 11.7, rates: {}, recorded_at: iso(manualTime + 1000), last_changed: { USD: iso(original) } };
@@ -119,7 +120,8 @@ async function main() {
   assert.equal(external.length, 1, 'An unmatched bank quote cannot be published as the general checks price');
   assert.equal(await submit('/rates', { updates: { USD: 11.85 }, queueAfterSave: true }), 200);
   assert.equal(external.length, 2);
-  assert.equal(external[1][0].newVal, 11.85);
+  assert.equal(external[1].updates[0].newVal, 11.85);
+  assert.match(external[1].url, /queue-saved-rates$/, 'manual save merges into automatic queue');
   // Worker stored a newer EUR after Dollar's last sync; a manual USD edit must
   // carry that EUR (value and time) into the inserted row, memory and broadcast.
   rates.parallel.EUR = 12.9;

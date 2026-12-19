@@ -78,7 +78,10 @@ export function recordPremiumAuthFailure(now = Date.now()) {
 export const bannedIPs = new Map<string, number>();
 const MAX_BANNED_IPS = 10000;
 
+let lastBanCleanup = 0;
 function pruneBannedIPs(now = Date.now()) {
+  if (now - lastBanCleanup < 60000) return;
+  lastBanCleanup = now;
   for (const [ip, expiry] of bannedIPs) {
     if (expiry <= now) bannedIPs.delete(ip);
   }

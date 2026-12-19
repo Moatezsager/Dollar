@@ -19,6 +19,7 @@ export const Developers = ({ onBack, onContact }: { onBack?: () => void; onConta
   useEffect(() => () => { request.current?.abort(); request.current = null; }, []);
   const examples = {
     JavaScript: `const response = await fetch(${JSON.stringify(endpoint)}, {
+  headers: { 'User-Agent': 'MyRatesApp/1.0' }, // server-side only; browsers set their own
   cache: 'no-store',
   signal: AbortSignal.timeout(8000)
 });
@@ -68,7 +69,7 @@ print(result["data"]["USD"], result["data"]["EUR"])`,
   };
   return <article className="content-page developer-api" dir={dir}>
     {onBack && <button className="api-action" onClick={onBack}><BackIcon size={18} aria-hidden="true" />{t('legal.dev.back')}</button>}
-    <header className="api-heading"><img src="/logo.png" alt="" width="48" height="48" /><div><h1>{t('legal.dev.title')}</h1><p>{t('legal.dev.subtitle')}</p></div></header>
+    <header className="api-heading"><img src="/icons/icon-96.png" alt="" width="48" height="48" /><div><h1>{t('legal.dev.title')}</h1><p>{t('legal.dev.subtitle')}</p></div></header>
     <p className="api-lead">{t('legal.dev.lead')}</p>
     <section aria-labelledby="api-endpoint-title">
       <h2 id="api-endpoint-title">{t('legal.dev.endpointTitle')}</h2>
@@ -82,7 +83,7 @@ print(result["data"]["USD"], result["data"]["EUR"])`,
         <p>{t('legal.dev.userAgentNote')}</p>
       </section>
       <section aria-labelledby="api-test-title"><h2 id="api-test-title">{t('legal.dev.testTitle')}</h2>
-        <div className="api-toolbar"><span dir="ltr">{status === null ? t('legal.dev.statusIdle') : status.startsWith('legal.dev.') ? t(status) : status}</span><button className="api-primary" disabled={busy} onClick={test}><Play size={16} aria-hidden="true" />{busy ? t('legal.dev.sending') : t('legal.dev.sendRequest')}</button></div>
+        <div className="api-toolbar"><span dir="ltr" aria-live="polite">{status === null ? t('legal.dev.statusIdle') : status.startsWith('legal.dev.') ? t(status) : status}</span><button className="api-primary" disabled={busy} onClick={test}><Play size={16} aria-hidden="true" />{busy ? t('legal.dev.sending') : t('legal.dev.sendRequest')}</button></div>
         <pre dir="ltr" tabIndex={0} aria-label={t('legal.dev.responseLabel')}>{result || t('legal.dev.responsePlaceholder')}</pre>
         <p>{t('legal.dev.testNote')}</p>
       </section>
@@ -94,6 +95,8 @@ print(result["data"]["USD"], result["data"]["EUR"])`,
         ['lastUpdated', t('legal.dev.fieldLastUpdated')],
         ['lastChanged', t('legal.dev.fieldLastChanged')],
         ['success / stale', t('legal.dev.fieldSuccess')],
+        ['market / quoteCurrency', t('legal.dev.fieldMarket')],
+        ['error / warning', t('legal.dev.fieldError')],
       ].map(([key, label]) => <div key={key}><dt dir="ltr">{key}</dt><dd>{label}</dd></div>)}
     </dl></section>
     <div className="api-columns"><section><h2>{t('legal.dev.limitsTitle')}</h2><p>{t('legal.dev.limitsP1')}</p><p>{t('legal.dev.limitsP2')}</p></section>

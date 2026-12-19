@@ -75,17 +75,64 @@ export function recordPremiumAuthFailure(now = Date.now()) {
   premiumAuthFailures.push(now);
 }
 
-export const bannedIPs = new Map<string, number>();
+export interface BanRecord {
+  ip: string;
+  reason: string;
+  source: 'scan' | 'manual';
+  createdAt: number;
+  expiresAt: number;
+}
+
+// In-memory ban registry (as before): scan bans last 30 days, manual bans
+// carry their own duration. A restart clears bans; nothing here writes to
+// the database, so a scan flood cannot turn into a write flood.
+export const bannedIPs = new Map<string, BanRecord>();
 const MAX_BANNED_IPS = 10000;
+export const SCAN_BAN_MS = 30 * 24 * 60 * 60 * 1000;
 
 let lastBanCleanup = 0;
-function pruneBannedIPs(now = Date.now()) {
-  if (now - lastBanCleanup < 60000) return;
+function pruneBannedIPs(now = Date.now(), force = false) {
+  if (!force && now - lastBanCleanup < 60000) return;
   lastBanCleanup = now;
-  for (const [ip, expiry] of bannedIPs) {
-    if (expiry <= now) bannedIPs.delete(ip);
+  for (const [ip, ban] of bannedIPs) {
+    if (ban.expiresAt <= now) bannedIPs.delete(ip);
   }
   apiStats.bannedIPsCount = bannedIPs.size;
+}
+
+export function banIp(ip: string, reason: string, source: BanRecord['source'], durationMs: number): BanRecord {
+  pruneBannedIPs(Date.now(), true);
+  while (bannedIPs.size >= MAX_BANNED_IPS && !bannedIPs.has(ip)) {
+    // Evict the oldest scan ban first; manual bans are deliberate.
+    const oldestScan = [...bannedIPs.values()].find(ban => ban.source === 'scan');
+    bannedIPs.delete(oldestScan?.ip ?? bannedIPs.keys().next().value!);
+  }
+  const now = Date.now();
+  const existing = bannedIPs.get(ip);
+  const record: BanRecord = {
+    ip, reason: String(reason || 'Banned').slice(0, 200), source,
+    createdAt: existing?.createdAt ?? now, expiresAt: now + durationMs,
+  };
+  bannedIPs.set(ip, record);
+  apiStats.bannedIPsCount = bannedIPs.size;
+  return record;
+}
+
+export function unbanIp(ip: string): boolean {
+  const removed = bannedIPs.delete(ip);
+  apiStats.bannedIPsCount = bannedIPs.size;
+  return removed;
+}
+
+export function listBans() {
+  pruneBannedIPs(Date.now(), true);
+  return [...bannedIPs.values()]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map(ban => ({
+      ip: ban.ip, reason: ban.reason, source: ban.source,
+      createdAt: new Date(ban.createdAt).toISOString(),
+      expiresAt: new Date(ban.expiresAt).toISOString(),
+    }));
 }
 
 export const developerApiHeaders: express.RequestHandler = (_req, res, next) => {
@@ -115,15 +162,14 @@ export const clientIpMiddleware = (req: express.Request, _res: express.Response,
 export const ipBanMiddleware = (req: express.Request, res: express.Response, next: express.NextFunction) => {
   pruneBannedIPs();
   const ip = req.ip || req.socket.remoteAddress || '';
-  if (ip && bannedIPs.has(ip)) {
-    const banExpiry = bannedIPs.get(ip)!;
-    if (Date.now() < banExpiry) {
+  const ban = ip ? bannedIPs.get(ip) : undefined;
+  if (ban) {
+    if (Date.now() < ban.expiresAt) {
       res.status(403).json({ success: false, error: "Your IP is temporarily banned due to excessive requests or suspicious activity." });
       return;
-    } else {
-      bannedIPs.delete(ip);
-      apiStats.bannedIPsCount = bannedIPs.size;
     }
+    bannedIPs.delete(ip);
+    apiStats.bannedIPsCount = bannedIPs.size;
   }
   next();
 };
@@ -133,14 +179,7 @@ export const suspiciousActivityMiddleware = (req: express.Request, res: express.
   if (suspiciousRoutes.some(route => req.path.toLowerCase().includes(route))) {
     const ip = req.ip || req.socket.remoteAddress || '';
     if (ip) {
-      pruneBannedIPs();
-      while (bannedIPs.size >= MAX_BANNED_IPS) {
-        const oldest = bannedIPs.keys().next().value;
-        if (oldest === undefined) break;
-        bannedIPs.delete(oldest);
-      }
-      bannedIPs.set(ip, Date.now() + 30 * 24 * 60 * 60 * 1000);
-      apiStats.bannedIPsCount = bannedIPs.size;
+      banIp(ip, `Suspicious route: ${req.path.slice(0, 120)}`, 'scan', SCAN_BAN_MS);
       console.warn(`[Security] Banned IP ${ip} for accessing suspicious route: ${req.path}`);
     }
     res.status(403).json({ success: false, error: "Suspicious activity detected. IP banned." });

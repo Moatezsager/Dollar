@@ -59,6 +59,18 @@ export interface AppConfig {
     rateLimitMaxRequests: number;
     banDurationMinutes: number;
   };
+  // Developer-API keys/alerts. Keys are SHA-256 hashes only, never plaintext;
+  // stripped from every admin-safe config response (see getAdminSafeConfig).
+  developerApi?: {
+    keys: {
+      id: string; name: string; hash: string; scopes: string[];
+      quotaPerMinute: number; expiresAt: string | null; createdAt: string;
+      lastUsedAt: string | null; revokedAt: string | null; requestCount: number;
+      expiryWarnedAt?: string | null;
+    }[];
+    alerts: { id: string; type: string; message: string; createdAt: string; acknowledged: boolean }[];
+    alertConfig: { enabled: boolean; authFailureThreshold: number; quotaThreshold: number; expiryWarningDays: number };
+  };
 }
 
 export interface PriceChangeLog {

@@ -62,6 +62,7 @@ export function updateAppConfig(newConfig: Partial<AppConfig>) {
   const preservedTelegramBotToken = appConfig.telegramBotToken;
   const preservedFbToken = appConfig.facebookAccessToken;
   const preservedWhatsappAuth = appConfig.whatsappAuth;
+  const preservedDeveloperApi = appConfig.developerApi;
 
   for (const key of Object.keys(appConfig)) {
     delete (appConfig as any)[key];
@@ -75,10 +76,11 @@ export function updateAppConfig(newConfig: Partial<AppConfig>) {
   if (newConfig.telegramBotToken === undefined && preservedTelegramBotToken) appConfig.telegramBotToken = preservedTelegramBotToken;
   if (newConfig.facebookAccessToken === undefined && preservedFbToken) appConfig.facebookAccessToken = preservedFbToken;
   if (newConfig.whatsappAuth === undefined && preservedWhatsappAuth) appConfig.whatsappAuth = preservedWhatsappAuth;
+  if (newConfig.developerApi === undefined && preservedDeveloperApi) appConfig.developerApi = preservedDeveloperApi;
 }
 
 /** Return the configuration shape that is safe to expose to an authenticated browser. */
-export function getAdminSafeConfig(): Omit<AppConfig, 'telegramApiId' | 'telegramApiHash' | 'telegramSessionString' | 'telegramBotToken' | 'facebookAccessToken' | 'whatsappAuth'> {
+export function getAdminSafeConfig(): Omit<AppConfig, 'telegramApiId' | 'telegramApiHash' | 'telegramSessionString' | 'telegramBotToken' | 'facebookAccessToken' | 'whatsappAuth' | 'developerApi'> {
   const {
     telegramApiId,
     telegramApiHash,
@@ -86,6 +88,7 @@ export function getAdminSafeConfig(): Omit<AppConfig, 'telegramApiId' | 'telegra
     telegramBotToken,
     facebookAccessToken,
     whatsappAuth,
+    developerApi,
     ...safeConfig
   } = appConfig;
   return safeConfig;

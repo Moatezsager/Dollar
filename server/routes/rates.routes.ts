@@ -1,11 +1,14 @@
 import express from "express";
-import crypto from 'node:crypto';
 import { rates, history } from "../state";
 import { appConfig } from "../config";
 import { supabase, supabaseAnonKey } from "../db";
 import { initializeRatesFromDB, fetchHistoryFromSupabase, recentChangesLog, getParallelUpdatedAt } from "../services/db.service";
 import { publicApiLimiter, premiumApiLimiter, apiStats, recordApiRequest, developerOptionsLimiter, historyCapacityLimiter, premiumAuthFailureBlocked, recordPremiumAuthFailure } from "../middleware/security";
 import { PUBLIC_API_STALE_MS } from '../../shared/developerApi';
+import {
+  authenticatePremium, premiumConfigured, checkKeyQuota, recordKeyUsage,
+  filterRatesByScopes, notePremiumAuthFailure, noteQuotaExceeded,
+} from "../services/developer-api.service";
 import { obfuscateData } from "../utils/helpers";
 
 const router = express.Router();
@@ -131,16 +134,20 @@ router.all("/premium/rates", (req, res, next) => {
   const match = typeof authHeader === 'string' ? /^Bearer ([^\s]+)$/i.exec(authHeader.trim()) : null;
   if (!match) {
     recordPremiumAuthFailure();
+    notePremiumAuthFailure();
     res.status(401).json({ success: false, error: 'UNAUTHORIZED' });
     return;
   }
-  const configuredKey = process.env.PREMIUM_API_KEY;
-  if (!configuredKey || configuredKey.length < 32) {
-    res.status(503).json({ success: false, error: 'PREMIUM_API_NOT_CONFIGURED' });
-    return;
-  }
-  if (!crypto.timingSafeEqual(crypto.createHash('sha256').update(match[1]).digest(), crypto.createHash('sha256').update(configuredKey).digest())) {
+  // Generated per-client keys (SHA-256 hashes in app_config) and the legacy
+  // env PREMIUM_API_KEY (>= 32 chars) are both accepted; neither is exposed.
+  const auth = authenticatePremium(match[1]);
+  if (!auth) {
+    if (!premiumConfigured()) {
+      res.status(503).json({ success: false, error: 'PREMIUM_API_NOT_CONFIGURED' });
+      return;
+    }
     recordPremiumAuthFailure();
+    notePremiumAuthFailure();
     if (premiumAuthFailureBlocked()) {
       res.set('Retry-After', '300').status(429).json({ success: false, error: 'RATE_LIMITED' });
       return;
@@ -148,6 +155,21 @@ router.all("/premium/rates", (req, res, next) => {
     res.status(403).json({ success: false, error: 'FORBIDDEN' });
     return;
   }
+  if (auth.kind === 'key') {
+    const quota = checkKeyQuota(auth.record);
+    res.set({
+      'RateLimit-Limit': String(quota.limit),
+      'RateLimit-Remaining': String(quota.remaining),
+      'RateLimit-Reset': String(quota.retryAfterSeconds),
+    });
+    if (!quota.allowed) {
+      noteQuotaExceeded(auth.record.name);
+      res.set('Retry-After', String(quota.retryAfterSeconds))
+        .status(429).json({ success: false, error: 'RATE_LIMITED', retryAfterSeconds: quota.retryAfterSeconds });
+      return;
+    }
+  }
+  recordKeyUsage(auth);
 
   try {
     if (!['USD', 'EUR'].every(code => Number.isFinite(rates.parallel[code]) && rates.parallel[code] > 0)) {
@@ -165,7 +187,8 @@ router.all("/premium/rates", (req, res, next) => {
       success: !stale,
       stale,
       ...(stale ? { error: 'STALE_RATES' } : {}),
-      data: rates,
+      scopes: auth.scopes,
+      data: filterRatesByScopes(rates, auth.scopes),
       lastUpdated: getParallelUpdatedAt()
     });
   } catch (err) {

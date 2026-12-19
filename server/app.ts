@@ -48,12 +48,21 @@ import {
 
 export async function createApp(io: SocketIOServer) {
   const app = express();
+  app.disable('x-powered-by');
 
   // Core Express Middlewares
   app.use(compression());
-  const jsonBody = express.json();
+  const jsonBody = express.json({ limit: '100kb' });
+  // Developer routes are GET-only: never spend body parsing on them.
   // The image route parses its larger payload after admin authentication.
-  app.use((req, res, next) => /^\/api\/(?:admin|internal\/admin)\/weekly-harvest\/send-telegram\/?$/i.test(req.path) ? next() : jsonBody(req, res, next));
+  app.use((req, res, next) => /^\/api\/(?:public|premium)\/rates\/?$/i.test(req.path) || /^\/api\/(?:admin|internal\/admin)\/weekly-harvest\/send-telegram\/?$/i.test(req.path) ? next() : jsonBody(req, res, next));
+  app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err && (err.type === 'entity.parse.failed' || err.type === 'entity.too.large')) {
+      res.set('Cache-Control', 'no-store').status(err.type === 'entity.too.large' ? 413 : 400).json({ success: false, error: 'INVALID_JSON' });
+      return;
+    }
+    next(err);
+  });
   // Two trusted hops in front of this process on Render: its private
   // ingress and the Cloudflare edge. `trust proxy: 1` resolved req.ip to
   // the rotating edge address instead of the visitor (see visitorIp);

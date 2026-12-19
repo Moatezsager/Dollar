@@ -24,3 +24,5 @@ services:
         sync: false
       - key: VAPID_SUBJECT
         sync: false
+      - key: PREMIUM_API_KEY
+        sync: false   # Premium developer API key (32+ random chars, server-side only)

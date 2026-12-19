@@ -10,25 +10,70 @@ export interface ApiStat {
   timestamp: string;
   ip: string;
   userAgent: string;
+  method: string;
+  kind: 'normal' | 'quota' | 'auth_fail' | 'method' | 'unavailable' | 'other';
   status: number;
   responseTime: number;
 }
+
+export type ApiKind = ApiStat['kind'];
+const emptyKinds = () => ({ normal: 0, quota: 0, auth_fail: 0, method: 0, unavailable: 0, other: 0 });
 
 export const apiStats = {
   public: {
     totalRequests: 0,
     successfulRequests: 0,
     failedRequests: 0,
+    byKind: emptyKinds(),
     recentRequests: [] as ApiStat[]
   },
   premium: {
     totalRequests: 0,
     successfulRequests: 0,
     failedRequests: 0,
+    byKind: emptyKinds(),
     recentRequests: [] as ApiStat[]
   },
   bannedIPsCount: 0
 };
+
+export function apiKindForStatus(status: number): ApiKind {
+  if (status >= 200 && status < 300) return 'normal';
+  if (status === 429) return 'quota';
+  if (status === 401 || status === 403) return 'auth_fail';
+  if (status === 405) return 'method';
+  if (status === 503) return 'unavailable';
+  return 'other';
+}
+
+export function recordApiRequest(bucket: 'public' | 'premium', req: express.Request, status: number, responseTime: number) {
+  const stats = apiStats[bucket];
+  const kind = apiKindForStatus(status);
+  if (status >= 200 && status < 300) stats.successfulRequests++; else stats.failedRequests++;
+  stats.byKind[kind]++;
+  stats.recentRequests.unshift({
+    timestamp: new Date().toISOString(),
+    ip: req.ip || req.socket?.remoteAddress || 'Unknown',
+    userAgent: String(req.headers['user-agent'] || 'Unknown').slice(0, 200),
+    method: req.method,
+    kind,
+    status,
+    responseTime,
+  });
+  if (stats.recentRequests.length > 100) stats.recentRequests.length = 100;
+}
+
+// Global brake on premium-key guessing across distributed IPs. Only failed
+// authentication is counted; a valid key is never blocked by this guard.
+let premiumAuthFailures: number[] = [];
+export function premiumAuthFailureBlocked(now = Date.now()) {
+  premiumAuthFailures = premiumAuthFailures.filter(t => now - t < 5 * 60 * 1000);
+  return premiumAuthFailures.length >= 60;
+}
+export function recordPremiumAuthFailure(now = Date.now()) {
+  premiumAuthFailures = premiumAuthFailures.filter(t => now - t < 5 * 60 * 1000);
+  premiumAuthFailures.push(now);
+}
 
 export const bannedIPs = new Map<string, number>();
 const MAX_BANNED_IPS = 10000;
@@ -80,7 +125,7 @@ export const ipBanMiddleware = (req: express.Request, res: express.Response, nex
   next();
 };
 
-export const suspiciousRoutes = ['/.env', '/wp-admin', '/wp-login.php', '/config.php', '/phpmyadmin'];
+export const suspiciousRoutes = ['/.env', '/.git/', '/.aws/', '/wp-admin', '/wp-login.php', '/config.php', '/phpmyadmin'];
 export const suspiciousActivityMiddleware = (req: express.Request, res: express.Response, next: express.NextFunction) => {
   if (suspiciousRoutes.some(route => req.path.toLowerCase().includes(route))) {
     const ip = req.ip || req.socket.remoteAddress || '';
@@ -274,6 +319,20 @@ export const cronCleanupLimiter = rateLimit({
     console.warn(`[Cron-RateLimit] Rate limit exceeded for /api/cleanup-db from IP: ${ip}`);
     res.status(429).json({ success: false, error: "Too many requests. Please try again later." });
   }
+});
+
+// CORS preflight is free for clients but not unbounded for the process.
+export const developerOptionsLimiter = rateLimit({
+  windowMs: 60000, limit: 240, keyGenerator: () => 'developer-options',
+  standardHeaders: false, legacyHeaders: false,
+  handler: (_req, res) => { res.set('Retry-After', '60').status(429).json({ success: false, error: 'API_BUSY' }); },
+});
+
+// History is the heaviest visitor read; cap the whole process, not just IPs.
+export const historyCapacityLimiter = rateLimit({
+  windowMs: 60000, limit: 30, keyGenerator: () => 'history',
+  standardHeaders: false, legacyHeaders: false,
+  handler: (_req, res) => { res.set('Retry-After', '60').status(429).json({ success: false, error: 'API_BUSY' }); },
 });
 
 export const premiumApiLimiter = rateLimit({

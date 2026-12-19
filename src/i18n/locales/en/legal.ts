@@ -151,7 +151,7 @@ export default {
   "legal.dev.status503": "The service is temporarily down, or the data is missing or old, or capacity is full.",
   "legal.dev.subTitle": "Need all the prices?",
   "legal.dev.subP1": "You can request a paid API subscription to access all the prices available on the platform. Contact us and mention your app's name, the prices required and the expected update rate; we will agree the coverage, the request quota and the subscription details with you before activation.",
-  "legal.dev.subP2": "A paid subscription is subject to an agreed quota and does not allow unlimited requests.",
+  "legal.dev.subP2": "A paid subscription is subject to an agreed quota and does not allow unlimited requests. The subscription key is server-side only and must never be placed in browser or mobile-app code.",
   "legal.dev.subContact": "Contact us to request a subscription",
   "legal.dev.subTelegram": "Get in touch to request a subscription",
   "legal.dev.footerNote": "Prices are an information reference, not an offer to buy or sell. When the service is unavailable, make clear to your users that the last stored price is old and do not present it as a new price.",

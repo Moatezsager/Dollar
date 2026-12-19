@@ -151,7 +151,7 @@ export default {
   "legal.dev.status503": "Le service est temporairement en panne, ou les données sont manquantes ou anciennes, ou la capacité est pleine.",
   "legal.dev.subTitle": "Besoin de tous les cours ?",
   "legal.dev.subP1": "Vous pouvez demander un abonnement API payant pour accéder à tous les cours disponibles sur la plateforme. Contactez-nous en indiquant le nom de votre application, les cours souhaités et la fréquence de mise à jour attendue ; nous définirons avec vous la couverture, le quota de requêtes et les détails de l'abonnement avant activation.",
-  "legal.dev.subP2": "L'abonnement payant est soumis à un quota convenu et ne permet pas de requêtes illimitées.",
+  "legal.dev.subP2": "L'abonnement payant est soumis à un quota convenu et ne permet pas de requêtes illimitées. La clé d'abonnement est réservée au serveur et ne doit jamais figurer dans le code d'un navigateur ou d'une application mobile.",
   "legal.dev.subContact": "Nous contacter pour demander l'abonnement",
   "legal.dev.subTelegram": "Nous écrire pour demander l'abonnement",
   "legal.dev.footerNote": "Les cours sont une référence d'information, et non une offre d'achat ou de vente. Lorsque le service est indisponible, indiquez clairement à vos utilisateurs que le dernier cours enregistré est ancien et ne le présentez pas comme un cours nouveau.",

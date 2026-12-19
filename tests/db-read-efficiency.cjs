@@ -65,9 +65,9 @@ async function check(root) {
   assert.equal(reads, 2, 'Existing TTL still prevents fresh-cache reads');
   await service.initializeRatesFromDB(true, true);
   assert.equal(reads, 2, 'Public forced refreshes reuse recent data');
-  now += 5000;
+  now += 30000;
   await service.initializeRatesFromDB(true, true);
-  assert.equal(reads, 4, 'Public refresh can bypass regular TTL once the shared interval passes');
+  assert.equal(reads, 4, 'Public refresh waits the full 30s shared interval, matching the cache TTL');
   await service.initializeRatesFromDB(true);
   assert.equal(reads, 6, 'Internal force still refreshes immediately');
   service.clearDbCache(); fail = true;

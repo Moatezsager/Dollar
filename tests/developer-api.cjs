@@ -120,15 +120,15 @@ async function main() {
     assert.equal((await get()).status, 200, 'Limit changes apply without restarting or resetting the window');
     assert.equal((await get()).status, 429, 'Existing request counts are preserved when the max changes');
     delete process.env.PREMIUM_API_KEY;
-    response = await fetch(base + '/api/premium/rates', { headers: { ...headers, Authorization: 'Bearer premium-test-key-12345' } });
+    response = await fetch(base + '/api/premium/rates', { headers: { ...headers, Authorization: 'Bearer premium-test-key-12345-fixture-padding-0123456789' } });
     assert.equal(response.status, 503, 'No built-in premium credential');
-    process.env.PREMIUM_API_KEY = 'fixture-private-key';
+    process.env.PREMIUM_API_KEY = 'fixture-private-key-fixture-padding-0123456789';
     response = await fetch(base + '/api/premium/rates', { headers: { ...headers, Authorization: 'Bearer wrong' } });
     assert.equal(response.status, 403);
-    response = await fetch(base + '/api/premium/rates', { headers: { ...headers, Authorization: 'Bearer fixture-private-key' } });
+    response = await fetch(base + '/api/premium/rates', { headers: { ...headers, Authorization: 'Bearer fixture-private-key-fixture-padding-0123456789' } });
     assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, no-store');
     f.updatedAt = new Date(Date.now() - 13 * 3600000).toISOString();
-    response = await fetch(base + '/api/premium/rates', { headers: { ...headers, Authorization: 'Bearer fixture-private-key' } });
+    response = await fetch(base + '/api/premium/rates', { headers: { ...headers, Authorization: 'Bearer fixture-private-key-fixture-padding-0123456789' } });
     assert.equal(response.status, 503, 'Premium does not sell stale data as fresh');
     assert.equal((await response.json()).stale, true);
     f.updatedAt = new Date().toISOString();
@@ -142,6 +142,13 @@ async function main() {
     assert.equal((await response.json()).error, 'API_BUSY', 'Aggregate ceiling protects against distributed requests');
     assert(Number(response.headers.get('retry-after')) > 0);
     assert.equal((await fetch(base + '/api/config', { headers })).status, 200, 'Aggregate API pressure does not block the website');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert(api.apiStats.premium.byKind.auth_fail >= 1, 'Premium auth failures are classified');
+    assert(api.apiStats.public.byKind.quota > 0, 'Public quota rejections are classified');
+    assert(api.apiStats.premium.recentRequests.every(row => row.userAgent.length <= 200 && row.method && row.kind), 'Premium log rows are bounded and classified');
+    process.env.PREMIUM_API_KEY = 'short';
+    response = await fetch(base + '/api/premium/rates', { headers: { ...headers, Authorization: 'Bearer short' } });
+    assert.equal(response.status, 503, 'A short premium key never enables the paid route');
     console.log('PASS: USD/EUR-only live snapshot, no DB work, stale/missing/future data, methods/CORS, real dynamic quotas, trusted proxy IP, bounded logs, admin validation/auth and premium credentials.');
   } finally {
     if (originalPremium === undefined) delete process.env.PREMIUM_API_KEY; else process.env.PREMIUM_API_KEY = originalPremium;

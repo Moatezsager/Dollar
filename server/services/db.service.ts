@@ -12,7 +12,7 @@ const OFFICIAL_CHANGE_THRESHOLD = 0.00005;
 export let lastRatesFetchTime = 0;
 export const RATES_CACHE_TTL = 30 * 1000; // 30 seconds
 const RATE_SNAPSHOT_LOOKBACK = 60;
-const PUBLIC_RATE_REFRESH_INTERVAL = 5000;
+const PUBLIC_RATE_REFRESH_INTERVAL = 30000; // matches RATES_CACHE_TTL: public refresh cannot force faster DB reads
 const DATABASE_READ_RETRY_DELAY = 30000;
 let ratesRetryAt = 0;
 
